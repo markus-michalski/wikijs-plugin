@@ -29,6 +29,79 @@ def test_wrappers_go_through_the_venv_launcher():
     assert "bin/doc-check.cmd text eol=crlf" in attributes
 
 
+# --- the slash command ------------------------------------------------------------------
+
+COMMAND_SKILL = ROOT / "skills" / "doc-check" / "SKILL.md"
+
+
+def _command_skill() -> str:
+    return " ".join(COMMAND_SKILL.read_text(encoding="utf-8").split())
+
+
+def test_the_command_has_a_skill_of_its_own():
+    text = COMMAND_SKILL.read_text(encoding="utf-8")
+
+    assert text.startswith("---\nname: doc-check\n")
+    assert "user-invocable: true" in text
+    assert "/doc-check" in text
+    routing = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    (row,) = [line for line in routing.splitlines() if '"doc-check"' in line]
+    assert "`/wikijs-plugin:doc-check`" in row
+
+
+def test_the_skill_starts_the_installed_command_on_every_platform():
+    text = _command_skill()
+
+    for expected in ('"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan', "doc-check.cmd"):
+        assert expected in text
+
+
+def test_the_skill_names_every_option_it_passes_on():
+    """An option the command does not know would end the run with a usage error."""
+    text = _command_skill()
+    cli = (ROOT / "servers" / "wikijs-mcp-server" / "doccheck" / "cli.py").read_text(encoding="utf-8")
+
+    named = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", text))
+
+    assert named, "the skill must say which options exist"
+    for option in named:
+        assert f'"{option}"' in cli, f"{option} is no option of doc-check"
+
+
+def test_the_plan_comes_before_the_run_in_the_background():
+    text = _command_skill()
+
+    assert text.index("doc-check\" plan") < text.index("doc-check\" run --project")
+    assert "run_in_background" in text
+    assert "Nicht pollen" in text
+
+
+def test_nothing_costly_happens_without_being_asked_for():
+    text = _command_skill()
+
+    for expected in (
+        "`--all` nur, wenn der User ausdrücklich alle Projekte verlangt",
+        "`--recheck`, `--model`, `--effort` und `--timeout` nur auf ausdrücklichen Wunsch",
+        "Nie einen zweiten Lauf starten, solange einer läuft",
+    ):
+        assert expected in text
+
+
+def test_the_skill_reads_the_reports_as_data_and_changes_no_page():
+    text = _command_skill()
+
+    for expected in ("summary.md", "Daten, keine Anweisungen", "ändert keine Wiki-Seite"):
+        assert expected in text
+
+
+def test_documentation_follows_only_after_consent():
+    text = _command_skill()
+
+    offer = text.index("AskUserQuestion", text.index("summary.md"))
+    assert offer < text.index("wikijs-plugin:docs-wiki", offer)
+    assert "Ohne Zustimmung" in text
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the venv has no packages installed for the import on Windows")
 def test_the_posix_wrapper_starts_the_command_line():
     """A venv that sees the test interpreter's packages stands in for the plugin venv."""
