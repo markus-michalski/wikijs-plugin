@@ -114,6 +114,60 @@ def test_every_failed_call_raises(tmp_path, outcome):
         claude_run.ask("p", {}, tmp_path, claude_run.Settings(), run=run, executable="claude")
 
 
+@pytest.mark.parametrize(
+    "outcome, reason",
+    [
+        (completed(answer({"ok": 1}), 1, "boom"), "boom"),
+        (completed(json.dumps({"is_error": True, "structured_output": {}, "result": "quota"})), "quota"),
+        (completed("raw output", 1), "raw output"),
+        (completed("[1]", 1, "from stderr"), "from stderr"),
+    ],
+    ids=["exit-despite-answer", "error-despite-answer", "stdout-only", "not-an-object"],
+)
+def test_a_failed_call_says_why(tmp_path, outcome, reason):
+    with pytest.raises(claude_run.ClaudeFailed, match=reason):
+        claude_run.ask(
+            "p", {}, tmp_path, claude_run.Settings(), run=lambda command, **options: outcome, executable="claude"
+        )
+
+
+def test_an_answer_without_model_usage_names_no_model(tmp_path):
+    result = claude_run.ask(
+        "p", {}, tmp_path, claude_run.Settings(), run=lambda command, **o: completed(answer({})), executable="claude"
+    )
+
+    assert result.models == []
+
+
+@pytest.mark.parametrize(
+    "platform, executable, size",
+    [("linux", "claude.cmd", 400), ("win32", "claude.exe", 400), ("win32", "claude.cmd", 1)],
+    ids=["not-windows", "native", "short"],
+)
+def test_other_long_or_short_commands_are_run(tmp_path, monkeypatch, platform, executable, size):
+    monkeypatch.setattr(claude_run.sys, "platform", platform)
+    schema = {"enum": ["pages/de/some/long/page.md"] * size}
+
+    result = claude_run.ask(
+        "p", schema, tmp_path, claude_run.Settings(), run=lambda c, **o: completed(answer({})), executable=executable
+    )
+
+    assert result == {}
+
+
+def test_the_preflight_looks_for_claude_itself(monkeypatch):
+    monkeypatch.setattr(claude_run, "find_executable", lambda: "/found/claude")
+    commands = []
+
+    def run(command, **options):
+        commands.append(command)
+        return completed(" ".join(claude_run._FLAGS))
+
+    claude_run.preflight(run=run)
+
+    assert commands == [["/found/claude", "--help"]]
+
+
 def test_a_missing_claude_executable_is_reported(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_run.shutil, "which", lambda name: None)
 
@@ -145,9 +199,15 @@ def test_a_windows_shim_is_not_given_a_too_long_command(tmp_path, monkeypatch):
 
 
 def test_the_preflight_accepts_a_claude_with_all_options():
-    run = lambda command, **options: completed(" ".join(claude_run._FLAGS))  # noqa: E731
+    commands = []
 
-    claude_run.preflight("claude", run=run)
+    def run(command, **options):
+        commands.append(command)
+        return completed(" ".join(claude_run._FLAGS))
+
+    claude_run.preflight("/given/claude", run=run)
+
+    assert commands == [["/given/claude", "--help"]], "a given executable is not looked up again"
 
 
 def test_the_preflight_names_the_missing_option():
@@ -168,7 +228,7 @@ def test_a_claude_that_does_not_start_fails_the_preflight(outcome):
             raise outcome
         return outcome
 
-    with pytest.raises(claude_run.ClaudeFailed):
+    with pytest.raises(claude_run.ClaudeFailed, match="did not start|working --help"):
         claude_run.preflight("claude", run=run)
 
 

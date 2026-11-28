@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
+import stat
 from pathlib import Path
 
 import httpx
 import pytest
-from doccheck import checker, claude_run, planner, state
+from doccheck import checker, claude_run, planner, projects, state
 from tools import history
 from tools.client import WikiJsClient, WikiJsError
 from tools.validation import CHARACTER_LIMIT
@@ -418,6 +420,252 @@ def test_changed_records_are_not_read_by_a_newer_checker(tmp_path, monkeypatch):
     world.check(second, run="r2")
 
     assert second.calls == [file_of("a")] * 2
+
+
+def says(verdict: str, *files: str) -> dict:
+    entries = [{"page": file, "verdict": verdict, "claims_checked": 1} for file in files]
+    return {"pages": entries, "findings": [], "undocumented": []}
+
+
+def test_a_doubt_from_an_unfinished_batch_keeps_its_page_open(tmp_path):
+    world = World(tmp_path, names=("a", "b"))
+    answers = [says("fail", file_of("a")), claude_run.ClaudeFailed("limit")]
+
+    def first_run(prompt, schema, cwd):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    world.check(first_run)
+    touch(world, "b")
+
+    result = world.check(Reviewer(), run="r2")
+
+    assert verified() == ["b"]
+    assert "another run said fail" in report(result)
+
+
+def changed_release(world) -> str:
+    """A new release, so that a verification at the old commit leaves the pages due."""
+    older = world.sha
+    commit(world.repo, "src/app.txt", "two")
+    git(world.repo, "tag", "v1.1.0")
+    return older
+
+
+def verify_at(name: str, ref: str) -> None:
+    history.mark_verified(
+        page_path=f"plugin/{name}", locale="en", source_repo="plugin", source_ref=ref, page_updated_at=STAMP
+    )
+
+
+@pytest.mark.parametrize("verdict", ["pass", "fail"])
+def test_a_batch_with_an_outdated_first_answer_is_asked_from_the_start(tmp_path, verdict):
+    world = World(tmp_path, names=("a",))
+    older = changed_release(world)
+    answers = [says(verdict, file_of("a")), claude_run.ClaudeFailed("limit")]
+
+    def first_run(prompt, schema, cwd):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    world.check(first_run)
+    verify_at("a", older)
+    second = Reviewer()
+
+    result = world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2
+    assert result.marked == [("plugin/a", "en")]
+
+
+def test_a_verdict_older_than_a_verification_no_longer_counts(tmp_path):
+    world = World(tmp_path, names=("a",))
+    older = changed_release(world)
+    world.check(lambda prompt, schema, cwd: says("fail", file_of("a")))
+    verify_at("a", older)
+
+    result = world.check(Reviewer(), run="r2")
+
+    assert result.marked == [("plugin/a", "en")]
+
+
+def test_an_interrupt_during_adjudication_still_withdraws(tmp_path):
+    world = World(tmp_path, names=("a",), current=("c",))
+    reviewer = Reviewer(findings={file_of("a"): [file_of("c")]}, fail_on={3: KeyboardInterrupt()})
+
+    with pytest.raises(KeyboardInterrupt):
+        world.check(reviewer)
+
+    assert "c" not in verified()
+
+
+def test_a_locked_history_does_not_swallow_an_interrupt(tmp_path, monkeypatch):
+    world = World(tmp_path, names=("a",))
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    def ask(prompt, schema, cwd):
+        monkeypatch.setattr(history, "newest_verified_ids", locked)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        world.check(ask)
+
+
+def test_an_unreadable_history_still_leaves_a_report(tmp_path, monkeypatch):
+    world = World(tmp_path, names=("a",))
+    project = world.plan()
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database disk image is malformed")
+
+    monkeypatch.setattr(history, "newest_verified_ids", broken)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert "malformed" in report(result)
+
+
+def test_findings_of_an_unfinished_batch_withdraw_before_any_further_call(tmp_path, monkeypatch):
+    """The first run could not withdraw; the second one fails before it gets to its calls."""
+    world = World(tmp_path, names=("a",), current=("c",))
+    original = history.flag_finding
+
+    def locked(**_):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(history, "flag_finding", locked)
+    world.check(Reviewer(findings={file_of("a"): [file_of("c")]}, fail_on={2: claude_run.ClaudeFailed("limit")}))
+    assert "c" in verified()
+    monkeypatch.setattr(history, "flag_finding", original)
+
+    def no_clone(*args):
+        raise projects.ProjectError("clone failed")
+
+    monkeypatch.setattr(projects, "clone_at", no_clone)
+    # c is still current, so the unfinished batch for a is resumed and needs the clone.
+    result = world.check(Reviewer(), run="r2")
+
+    assert result.error == "clone failed"
+    assert "c" not in verified()
+
+
+def test_the_report_counts_verifications_made_while_the_run_was_going(tmp_path):
+    """Against a target that may not verify, nothing else reloads the verifications."""
+    world = World(tmp_path, names=("a",), current=("c",))
+    git(world.repo, "checkout", "-q", "-b", "side")
+    side = commit(world.repo, "src/side.txt", "s")
+    git(world.repo, "checkout", "-q", "main")
+    history.log_page_change(page_path="plugin/a", locale="en", source_repo="plugin", source_ref=side)
+    reviewer = Reviewer(findings={file_of("a"): [file_of("c")]})
+
+    def ask(prompt, schema, cwd):
+        if len(reviewer.calls) == 1:
+            verify_by_hand(world, "c")
+            raise claude_run.ClaudeFailed("limit")
+        return reviewer(prompt, schema, cwd)
+
+    result = world.check(ask)
+
+    assert result.findings == []
+
+
+# --- housekeeping the runs rely on -----------------------------------------------------
+
+
+def test_an_unreadable_page_is_not_handed_to_the_runs(tmp_path):
+    world = World(tmp_path)
+    project = world.plan()
+    del world.wiki.pages[("plugin/b", "en")]
+    seen = []
+
+    def ask(prompt, schema, cwd):
+        asked = schema["properties"]["pages"]["items"]["properties"]["page"]["enum"]
+        seen.append((asked, (cwd / file_of("b")).exists()))
+        return Reviewer()(prompt, schema, cwd)
+
+    checker.check_project(project, world.wiki, ask, world.reports / "r1")
+
+    assert seen == [([file_of("a")], False)] * 2
+
+
+@pytest.mark.parametrize("checkout", [None, "."], ids=["no-checkout", "no-target"])
+def test_a_project_without_checkout_or_target_is_an_error_without_calls(tmp_path, checkout):
+    path = Path(checkout) if checkout else None
+    project = planner.ProjectPlan("gone", path, None, [planner.PagePlan("gone/hub", "en", "check")])
+    reviewer = Reviewer()
+
+    result = checker.check_project(project, FakeWiki(), reviewer, tmp_path / "reports" / "r1")
+
+    assert result.error == "no usable checkout"
+    assert reviewer.calls == []
+
+
+def test_answers_about_text_that_is_gone_are_dropped_from_the_state(tmp_path):
+    world = World(tmp_path, names=("a",))
+    world.check(Reviewer())
+    history.log_page_change(page_path="plugin/a", locale="en", source_repo="plugin", source_ref=world.sha)
+    touch(world, "a")
+
+    world.check(Reviewer(fail_on={1: claude_run.ClaudeFailed("limit")}), run="r2")
+
+    records = state.load(world.reports / "state.json", "plugin")
+    assert [r["pages"] for r in records] == [{file_of("a"): "2026-05-05T00:00:00Z"}]
+
+
+def test_a_doubt_about_an_older_text_does_not_block_the_new_one(tmp_path):
+    world = World(tmp_path, names=("a", "b"))
+    world.check(lambda prompt, schema, cwd: says("fail", file_of("a"), file_of("b")))
+    touch(world, "a")
+
+    result = world.check(Reviewer(), run="r2")
+
+    assert result.marked == [("plugin/a", "en")]
+
+
+def test_the_report_shows_notes_and_empty_sections(tmp_path):
+    world = World(tmp_path, names=("a",))
+    commit(world.repo, "src/app.txt", "two")
+    history.log_page_change(
+        page_path="plugin/a", locale="en", source_repo="plugin", source_ref=git(world.repo, "rev-parse", "HEAD")
+    )
+    project = world.plan()
+    project.note = "git fetch failed, local state used"
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    text = report(result)
+    assert "Hinweis: pages are newer than the latest release v1.0.0" in text
+    assert "Hinweis: git fetch failed, local state used" in text
+    assert "Keine." in text and "Nichts gemeldet." in text
+
+
+def test_a_read_only_file_is_made_writable_and_removed(tmp_path, monkeypatch):
+    locked = tmp_path / "object"
+    locked.write_text("x", encoding="utf-8")
+    locked.chmod(0o400)
+    modes, real = [], os.chmod
+    monkeypatch.setattr(checker.os, "chmod", lambda path, mode: modes.append(mode) or real(path, mode))
+
+    checker._make_writable(os.unlink, str(locked), None)
+
+    assert modes == [stat.S_IWRITE]
+    assert not locked.exists()
+
+
+def test_a_page_without_content_or_notes_is_checked_plainly(tmp_path):
+    world = World(tmp_path, names=("a",))
+    world.wiki.pages[("plugin/a", "en")]["content"] = None
+
+    result = world.check(Reviewer())
+
+    assert verified() == ["a"]
+    assert "Hinweis" not in report(result)
 
 
 # --- what may withdraw a verification --------------------------------------------------

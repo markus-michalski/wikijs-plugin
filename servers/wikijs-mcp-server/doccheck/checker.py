@@ -248,11 +248,14 @@ class _Check:
             if record["fingerprint"] == fingerprint and (self._unchanged(record) or self._current_findings(record))
         ]
         self.result.earlier = {file for record in self.records for file in self._answered(record)}
-        # An unfinished batch is only worth finishing while all its pages still need the answer.
+        # An unfinished batch is only worth finishing while all its pages still need the answers
+        # it holds: a verification newer than one of them means asking from the start.
         resumable = [
             record
             for record in self.records
-            if _missing(record) and set(record["pages"]) <= (wanted & self._unchanged(record)) - self.result.earlier
+            if _missing(record)
+            and set(record["pages"]) <= (wanted & self._unchanged(record)) - self.result.earlier
+            and not self._outdated(record)
         ]
         covered = self.result.earlier.union(*(record["pages"] for record in resumable))
         new = [
@@ -275,9 +278,13 @@ class _Check:
         for record in unfinished:
             try:
                 self._complete(record, work)
-            finally:
+            except BaseException:
                 # Also after a failed call: findings that nobody judged yet count as unclear.
-                self._withdraw(record)
+                # The next run withdraws too, so a locked history must not hide the real cause.
+                with contextlib.suppress(sqlite3.Error):
+                    self._withdraw(record)
+                raise
+            self._withdraw(record)
         self._judge_pages(wanted)
 
     def _complete(self, record: Record, work: Path) -> None:
@@ -346,6 +353,10 @@ class _Check:
         """The page was verified after this answer, which outweighs what the answer said."""
         page = self.files[file]
         return self.verified_since.get((page.path, page.locale), 0) > answer["seen"]
+
+    def _outdated(self, record: Record) -> bool:
+        """Some answer of this batch is older than a verification of one of its pages."""
+        return any(self._settled(file, answer) for answer in record["answers"].values() for file in record["pages"])
 
     def _doubt(self, file: str, records: Sequence[Record]) -> str:
         """A "fail" or "warn" any run gave this text, also in a batch that was asked again."""

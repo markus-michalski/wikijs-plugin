@@ -430,6 +430,54 @@ def test_a_configured_ssh_is_left_alone(root, tmp_path, monkeypatch, environment
     assert fetching["env"].get("GIT_SSH_COMMAND") == environment.get("GIT_SSH_COMMAND")
 
 
+def test_a_locale_inherits_only_from_its_own_path(root):
+    for name in ("one", "two"):
+        make_repo(root, name)
+    history.log_page_change(page_path="one/hub", locale="de", source_repo="one", source_ref="x")
+    history.log_page_change(page_path="two/hub", locale="de", source_repo="two", source_ref="x")
+
+    plan = plan_for(FakeWiki({("one/hub", "de"): "x", ("one/hub", "en"): "y", ("two/hub", "de"): "z"}), root)
+
+    assert {p.repo: [page.state for page in p.pages] for p in plan.projects} == {
+        "one": ["check", "check"],
+        "two": ["check"],
+    }
+
+
+def test_each_locale_keeps_its_own_repository(root):
+    for name in ("one", "two"):
+        make_repo(root, name)
+    history.log_page_change(page_path="p/hub", locale="de", source_repo="one", source_ref="x")
+    history.log_page_change(page_path="p/hub", locale="en", source_repo="two", source_ref="x")
+
+    plan = plan_for(FakeWiki({("p/hub", "de"): "x", ("p/hub", "en"): "y"}), root)
+
+    assert [(p.repo, p.pages[0].state) for p in plan.projects] == [("one", "check"), ("two", "check")]
+
+
+def test_a_checkout_without_commits_blocks_its_project(root):
+    empty = root / "plugin"
+    empty.mkdir(parents=True)
+    git(empty, "init", "-q")
+    history.log_page_change(page_path="plugin/hub", locale="de", source_repo="plugin", source_ref="x")
+
+    (project,) = plan_for(FakeWiki({("plugin/hub", "de"): "x"}), root).projects
+
+    assert project.target is None
+    assert (project.pages[0].state, "no commit" in project.pages[0].reason) == ("blocked", True)
+
+
+def test_without_a_release_there_is_no_note_about_one(root):
+    repo = make_repo(root, "plugin")
+
+    assert projects.select_target(repo, []).note == ""
+
+
+@pytest.mark.parametrize("ref", ["", "-x", "--all"])
+def test_a_ref_that_is_empty_or_looks_like_an_option_is_unknown(root, ref):
+    assert projects.resolve_commit(make_repo(root, "plugin"), ref) is None
+
+
 def test_the_listing_is_read_completely():
     wiki = FakeWiki({(f"p/{n:03}", "de"): "x" for n in range(450)})
 

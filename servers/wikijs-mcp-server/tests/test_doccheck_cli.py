@@ -67,7 +67,80 @@ def test_plan_names_the_pages_without_history(wired, capsys):
 
     wired.main("plan")
 
-    assert "loose/page (en)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Pages without history, never checked:\n  loose/page (en)" in out
+    assert "Projects: 5 | pages to check: 5 | current: 0 | blocked: 0 | without history: 1" in out
+
+
+def verify(wired, name: str) -> None:
+    history.mark_verified(
+        page_path=f"{name}/hub", locale="en", source_repo=name,
+        source_ref=git(wired.root / name, "rev-parse", "HEAD"),
+        page_updated_at=wired.wiki.pages[(f"{name}/hub", "en")]["updatedAt"],
+    )
+
+
+def test_plan_shows_blocked_projects_and_target_notes(wired, capsys):
+    history.log_page_change(page_path="gone/hub", locale="en", source_repo="gone", source_ref="x")
+    wired.wiki.pages[("gone/hub", "en")] = {"updatedAt": "x", "content": ""}
+    git(wired.root / "a", "tag", "v1.0.0")
+    newer = commit(wired.root / "a", "src/app.txt", "two")
+    history.log_page_change(page_path="a/hub", locale="en", source_repo="a", source_ref=newer)
+
+    wired.main("plan")
+
+    out = capsys.readouterr().out
+    assert "gone [-]: 1x no checkout" in out
+    assert "a [HEAD]: 1x never verified (pages are newer than the latest release v1.0.0)" in out
+
+
+def test_run_leaves_current_projects_alone(wired, capsys):
+    verify(wired, "a")
+
+    assert wired.main("run", "--all") == 0
+
+    assert wired.checked == ["b", "c", "d", "e"]
+    assert "4 project(s) to check, reports in" in capsys.readouterr().out
+
+
+def test_run_reports_progress_and_the_result_of_each_project(wired, monkeypatch, capsys):
+    def with_findings(project, client, ask, report_dir, **options):
+        findings = [{"status": "confirmed"}, {"status": "confirmed"}, {"status": "refuted"}]
+        return checker.ProjectResult(project.repo, [], findings, [], "", report_dir / "a.md")
+
+    monkeypatch.setattr(checker, "check_project", with_findings)
+
+    assert wired.main("run", "--project", "a") == 0
+
+    captured = capsys.readouterr()
+    assert "[1/1] a: 1 page(s)" in captured.out
+    assert "verified: 0 | still open: 1 | findings: 3 (2 confirmed) | report:" in captured.out
+    assert captured.err == ""
+    assert "Kein Projekt blockiert oder ausgelassen." in wired.summary()
+    assert "## Seiten ohne Verlauf\n\nKeine." in wired.summary()
+
+
+def test_a_failed_run_says_that_answers_are_kept(wired, capsys):
+    wired.errors["a"] = "x"
+
+    wired.main("run", "--project", "a")
+
+    assert "Answers already received are kept" in capsys.readouterr().err
+
+
+def test_a_run_with_nothing_to_do_says_so(wired):
+    verify(wired, "a")
+
+    assert wired.main("run", "--project", "a") == 0
+    assert "## Geprüfte Projekte\n\nKeine." in wired.summary()
+
+
+def test_the_projects_folder_defaults_to_projekte_in_the_home_folder(wired, monkeypatch, capsys):
+    home = wired.root.parent
+    monkeypatch.setattr(Path, "home", lambda: home)
+
+    assert cli.main(["plan", "--no-fetch"]) == 0
+    assert "never verified" in capsys.readouterr().out
 
 
 def test_run_needs_an_explicit_selection(wired):
