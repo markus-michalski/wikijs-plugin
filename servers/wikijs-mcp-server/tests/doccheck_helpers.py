@@ -1,0 +1,56 @@
+"""Shared helpers for the doccheck tests: throwaway git repos and a fake wiki."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+_IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false",
+             "-c", "tag.gpgsign=false"]
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(["git", *_IDENTITY, "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+def make_repo(root: Path, name: str) -> Path:
+    repo = root / name
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    commit(repo, "src/app.txt", "one")
+    return repo
+
+
+def commit(repo: Path, file: str, content: str) -> str:
+    target = repo / file
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", f"change {file}")
+    return git(repo, "rev-parse", "HEAD")
+
+
+class FakeWiki:
+    """Stands in for WikiJsClient: pages keyed by (path, locale)."""
+
+    def __init__(self, pages: dict[tuple[str, str], str] | None = None) -> None:
+        self.pages = {
+            key: {"updatedAt": "2026-01-01T00:00:00Z", "content": content}
+            for key, content in (pages or {}).items()
+        }
+
+    def touch(self, path: str, locale: str, updated_at: str) -> None:
+        self.pages[(path, locale)]["updatedAt"] = updated_at
+
+    def _page(self, key: tuple[str, str]) -> dict[str, Any]:
+        path, locale = key
+        return {"id": "a" * 32, "path": path, "locale": locale, "title": path, **self.pages[key]}
+
+    def list_pages(self, locale: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        keys = sorted(self.pages)
+        return {"pages": [self._page(k) for k in keys[offset:offset + limit]], "total": len(keys)}
+
+    def get_page_by_path(self, path: str, locale: str = "en") -> dict[str, Any] | None:
+        return self._page((path, locale)) if (path, locale) in self.pages else None

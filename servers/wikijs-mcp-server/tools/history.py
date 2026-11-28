@@ -98,6 +98,20 @@ def get_verified_refs(
     return [dict(row) for row in rows]
 
 
+def latest_sources() -> dict[tuple[str, str], dict[str, Any]]:
+    """Newest entry naming a source repo, per (page, locale), verified or not."""
+    query = """
+        SELECT page_path, locale, source_repo, source_ref
+        FROM page_history
+        WHERE id IN (
+            SELECT MAX(id) FROM page_history WHERE source_repo != '' GROUP BY page_path, locale
+        )
+    """
+    with db_connection() as conn:
+        rows = conn.execute(query).fetchall()
+    return {(row["page_path"], row["locale"]): dict(row) for row in rows}
+
+
 def get_page_history(
     page_path: str, *, locale: str | None = None, limit: int = 20
 ) -> list[dict[str, Any]]:

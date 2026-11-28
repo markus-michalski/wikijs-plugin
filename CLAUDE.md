@@ -31,6 +31,7 @@ use its tools instead of asking the user to open the Wiki.js admin UI.
 | "Wiki-Doku erstellen/aktualisieren", "/docs-wiki" | `/wikijs-plugin:docs-wiki` |
 | "Screenshots geliefert", "Screenshot-URLs", "Seiten freigeben/veröffentlichen" (Draft aus einem früheren Lauf) | `/wikijs-plugin:docs-wiki` (Freigabe-Gate) |
 | "Doku gegen den Code prüfen", "stimmt die Doku?", "fehlt etwas in der Doku?", "Baseline-Lauf", "/source-check" | `/wikijs-plugin:source-check` |
+| "Prüflauf über alle Projekte", "headless prüfen", "doc-check" | `bin/doc-check` (siehe `source-check`, "Unbeaufsichtigter Prüflauf") |
 | "liest sich unnatürlich", "klingt übersetzt", "/translation-check" | `/wikijs-plugin:translation-check` |
 | "Plugin not responding", first install | `/wikijs-plugin:setup` |
 
@@ -65,5 +66,6 @@ pytest tests/smoke/test_translation_check.py -q
 pytest tests/smoke/test_source_check.py -q
 pytest tests/smoke/test_source_check_inventory.py -q
 pytest tests/smoke/test_screenshots.py -q
+pytest tests/smoke/test_doc_check.py -q
 pytest servers/wikijs-mcp-server/tests -q
 ```

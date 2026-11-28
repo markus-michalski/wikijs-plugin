@@ -10,7 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `bin/doc-check`: unattended source check. `plan` lists pages that need a check without using
+  tokens; `run` has two independent read-only `claude -p` runs check them (a third judges their
+  findings), records pages both runs pass as verified and writes reports to
+  `~/.wikijs-plugin/reports/`. It never changes a wiki page
 
 ### Changed
 - Nothing yet

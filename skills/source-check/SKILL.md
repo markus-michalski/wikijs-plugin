@@ -240,6 +240,30 @@ Fundstellen pro Seite. Die Summe muss zur Gesamtzahl passen. Für undokumentiert
 gibt es keinen Seiten-Eimer, denn ein undokumentierter Punkt steht auf keiner Seite: Sie erscheinen
 als Zähler samt Liste je Projekt, außerhalb der Summe.
 
+#### Unbeaufsichtigter Prüflauf
+
+Für viele Projekte auf einmal gibt es das Kommando `bin/doc-check` im Plugin, Aufruf aus einem
+Terminal:
+
+```bash
+bin/doc-check plan                          # was ist zu prüfen? Ohne Tokens
+bin/doc-check run --project <sourceRepo>    # ein Projekt prüfen (mehrfach angebbar)
+bin/doc-check run --all                     # alle offenen Projekte
+```
+
+- Zu prüfen ist jede Seite, die nie verifiziert wurde, seit der Verifikation geändert wurde oder
+  deren Code sich seither geändert hat. Geprüft wird gegen das letzte Release, und gegen den Branch,
+  wenn Seiten bereits Neueres beschreiben.
+- Zwei unabhängige `claude -p`-Läufe prüfen jede Seite vollständig (Schritt 1 und 1a), ein dritter
+  beurteilt ihre Fundstellen. Sie dürfen nur lesen: einen frischen Klon des Projekts und die Seiten
+  als Dateien. Verwendet wird das angemeldete Claude-Konto.
+- Als verifiziert gilt eine Seite nur, wenn beide Läufe sie ohne Fundstelle bestehen und sie sich
+  während der Prüfung nicht geändert hat.
+- Der Lauf ändert keine Seite. Berichte liegen unter `~/.wikijs-plugin/reports/`; korrigiert wird
+  über den normalen `docs-wiki`-Update-Ablauf.
+- Bricht der Lauf ab (zum Beispiel am Nutzungslimit), bleibt Verifiziertes erhalten; ein neuer Start
+  macht mit dem Rest weiter.
+
 ### 5. Neue Seiten
 
 Bei „Neue Doku“ liest ein Explore-Subagent das Projekt einmal vollständig, damit der Hauptkontext
