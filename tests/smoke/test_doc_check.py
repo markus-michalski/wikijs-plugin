@@ -146,9 +146,61 @@ def test_pages_hold_only_what_users_need():
 def test_an_existing_technical_page_is_removed_only_after_consent():
     section = _between(COMMON, "### Bestehende `technical`-Seite", "\n## ")
 
-    for expected in ("zu loeschen", "Zustimmung", "wikijs_delete_page", "Papierkorb", "Kategorie-Karte"):
+    for expected in ("zu loeschen", "wikijs_delete_page", "Papierkorb", "Kategorie-Karte"):
         assert expected in section
-    assert section.index("Zustimmung") < section.index("wikijs_delete_page")
+    for guard in ("AskUserQuestion", "Ohne ausdrueckliche Zustimmung bleibt die Seite bestehen"):
+        assert section.index(guard) < section.index("wikijs_delete_page")
+    assert section.count("wikijs_delete_page") == 1
+
+
+def test_the_card_without_technical_link_is_an_intended_exception():
+    section = " ".join(_between(COMMON, "### Bestehende `technical`-Seite", "\n## ").split())
+
+    assert "gewollte Ausnahme" in section
+    assert "Geschwisterkarten werden dafuer nicht geaendert" in section
+
+
+@pytest.mark.parametrize("template", TYPE_TEMPLATES, ids=lambda p: p.stem)
+def test_no_template_asks_for_internals(template):
+    text = template.read_text(encoding="utf-8")
+
+    for forbidden in ("Signal-Hook", "Chain Extension", "Chain-Extension", "Module-Chain", "ER-Diagramm"):
+        assert forbidden not in text
+
+
+@pytest.mark.parametrize("template", TYPE_TEMPLATES, ids=lambda p: p.stem)
+def test_prose_references_name_the_right_section(template):
+    text = template.read_text(encoding="utf-8")
+    titles = dict(re.findall(r"^### (\d+)\. (.+)$", text, re.MULTILINE))
+
+    for number, word in re.findall(r"Abschnitt (\d+) \"?([A-Z]\w+)", text):
+        assert titles[number].startswith(word), f"Abschnitt {number} is {titles[number]!r}, not {word!r}"
+
+
+@pytest.mark.parametrize("name", ["OXID", "SHOPWARE6", "OSTICKET", "SYLIUS", "AGENT"])
+def test_extension_points_have_a_page(name):
+    (template,) = [t for t in TYPE_TEMPLATES if t.stem == f"{name}_DOCS"]
+
+    assert "`.../extending`" in template.read_text(encoding="utf-8")
+
+
+def test_a_missing_target_page_is_created_instead_of_dropping_content():
+    assert "| `extending` |" in _between(COMMON, "### Standard-Unterseiten", "### Konventionen")
+    section = " ".join(_between(COMMON, "### Bestehende `technical`-Seite", "\n## ").split())
+    assert "Fehlt die Zielseite, wird sie angelegt" in section
+
+
+def test_an_aborted_report_does_not_hide_the_older_ones():
+    section = " ".join(_between(COMMON, "### Pruefbericht von doc-check", "\n### ").split())
+
+    assert "Abgebrochen" in section and "aelteren Berichte" in section
+
+
+def test_the_tool_says_that_a_finding_withdraws_a_verification():
+    server = (ROOT / "servers" / "wikijs-mcp-server" / "server.py").read_text(encoding="utf-8")
+    description = server[server.index("def wikijs_get_verified_refs") :][:1500]
+
+    assert "doc-check" in description
 
 
 def test_an_update_picks_up_the_latest_report():

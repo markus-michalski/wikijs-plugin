@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from doccheck import checker, claude_run, planner
+from doccheck import checker, claude_run, planner, state
 from tools import history
 from tools.client import WikiJsClient, WikiJsError
 from tools.validation import CHARACTER_LIMIT
@@ -20,11 +20,12 @@ from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
 class Reviewer:
     """Passes every page of a batch; reports the findings configured for that batch."""
 
-    def __init__(self, findings=None, fail_on=None, undocumented=(), judge="confirmed"):
+    def __init__(self, findings=None, fail_on=None, undocumented=(), judge="confirmed", silent=()):
         self.findings = findings or {}
         self.fail_on = fail_on or {}
         self.undocumented = list(undocumented)
         self.judge = judge
+        self.silent = set(silent)  # pages no run gives a verdict for
         self.calls: list[str] = []
 
     def __call__(self, prompt: str, schema: dict, cwd: Path) -> dict:
@@ -38,7 +39,7 @@ class Reviewer:
             return {"findings": [{"id": i, "verdict": self.judge, "evidence": "line 1"} for i in ids]}
         files = batch["items"]["properties"]["page"]["enum"]
         return {
-            "pages": [{"page": f, "verdict": "pass", "claims_checked": 2} for f in files],
+            "pages": [{"page": f, "verdict": "pass", "claims_checked": 2} for f in files if f not in self.silent],
             "findings": [finding(target) for target in self.findings.get(label, [])],
             "undocumented": list(self.undocumented),
         }
@@ -137,7 +138,7 @@ def test_a_finding_on_a_verified_page_makes_it_due_again(tmp_path):
     assert "c" not in verified(), "docs-wiki must not use the old marker as a clean baseline"
     (page,) = [p for p in world.plan().pages if p.path == "plugin/c"]
     assert (page.state, page.reason) == ("check", "finding after verification")
-    assert "verifiziert, aber neue Fundstelle" in report(result)
+    assert "verifiziert, aber neue Fundstelle: Verifizierung zurückgezogen" in report(result)
 
 
 def test_a_refuted_finding_leaves_a_verified_page_alone(tmp_path):
@@ -242,6 +243,193 @@ def test_an_unreadable_state_file_is_an_error_not_a_silent_restart(tmp_path):
 
     assert "state.json" in result.error
     assert reviewer.calls == []
+
+
+# --- findings outlive the batch that raised them ---------------------------------------
+
+
+def touch(world, name: str) -> None:
+    world.wiki.touch(f"plugin/{name}", "en", "2026-05-05T00:00:00Z")
+
+
+def verify_by_hand(world, name: str) -> None:
+    """What wikijs_mark_verified records after an interactive check."""
+    revision = world.wiki.pages[(f"plugin/{name}", "en")]["updatedAt"]
+    history.mark_verified(
+        page_path=f"plugin/{name}", locale="en", source_repo="plugin", source_ref=world.sha, page_updated_at=revision
+    )
+
+
+def test_a_finding_survives_when_its_batch_changes(tmp_path, one_per_batch):
+    world = World(tmp_path)
+    world.check(Reviewer(findings={file_of("a"): [file_of("b")]}))
+    touch(world, "a")
+    second = Reviewer()
+
+    result = world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2
+    assert verified() == ["a"]
+    assert [f["path"] for f in result.findings] == ["plugin/b", "plugin/b"]
+
+
+def test_findings_of_an_unfinished_batch_that_changed_still_count(tmp_path, one_per_batch):
+    world = World(tmp_path)
+    reviewer = Reviewer(findings={file_of("a"): [file_of("b")]}, fail_on={3: claude_run.ClaudeFailed("limit")})
+    world.check(reviewer)
+    touch(world, "a")
+
+    result = world.check(Reviewer(), run="r2")
+
+    assert verified() == ["a"]
+    assert "plugin/b" in [f["path"] for f in result.findings]
+
+
+def test_findings_from_before_a_stop_block_the_next_run(tmp_path, one_per_batch):
+    world = World(tmp_path)
+    # Calls: a, a, adjudication, then the first call for b fails.
+    world.check(Reviewer(findings={file_of("a"): [file_of("b")]}, fail_on={4: claude_run.ClaudeFailed("limit")}))
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert second.calls == [file_of("b")] * 2
+    assert verified() == ["a"]
+
+
+def test_a_withdrawal_that_failed_is_made_by_the_next_run(tmp_path, monkeypatch):
+    world = World(tmp_path, names=("a",), current=("c",))
+    original = history.flag_finding
+
+    def locked(**_):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(history, "flag_finding", locked)
+    world.check(Reviewer(findings={file_of("a"): [file_of("c")]}))
+    assert "c" in verified()
+    monkeypatch.setattr(history, "flag_finding", original)
+
+    world.check(Reviewer(), run="r2")
+
+    assert "c" not in verified()
+
+
+def test_a_later_verification_by_hand_stands(tmp_path):
+    world = World(tmp_path, names=("b",), current=("c",))
+    world.check(Reviewer(findings={file_of("b"): [file_of("c"), file_of("b")]}))
+    verify_by_hand(world, "c")
+
+    result = world.check(Reviewer(), run="r2")
+    world.check(Reviewer(), run="r3")
+
+    assert verified() == ["c"]
+    assert "plugin/c" not in [f["path"] for f in result.findings], "the owner has settled it"
+    assert [p.state for p in world.plan().pages if p.path == "plugin/c"] == ["current"]
+
+
+def test_a_finding_withdraws_the_verification_of_a_page_whose_code_changed(tmp_path):
+    world = World(tmp_path, names=(), current=("c",))
+    commit(world.repo, "src/app.txt", "two")
+    git(world.repo, "tag", "v1.1.0")
+    assert world.plan().pages[0].reason == "code changed since verification"
+
+    result = world.check(Reviewer(findings={file_of("c"): [file_of("c")]}))
+
+    assert verified() == []
+    assert result.flagged == [("plugin/c", "en")]
+    assert "Verifizierung zurückgezogen" in report(result)
+
+
+# --- what an earlier run has really answered -------------------------------------------
+
+
+def test_a_page_without_a_verdict_is_asked_again(tmp_path):
+    world = World(tmp_path)
+    world.check(Reviewer(silent=[file_of("b")]))
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert second.calls == [file_of("b")] * 2
+    assert verified() == ["a", "b"]
+
+
+def test_an_unfinished_batch_is_not_completed_for_pages_that_need_no_check_any_more(tmp_path):
+    world = World(tmp_path, names=("a",))
+    world.check(Reviewer(fail_on={2: claude_run.ClaudeFailed("limit")}))
+    verify_by_hand(world, "a")
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert second.calls == []
+
+
+def test_saving_one_project_keeps_the_answers_of_the_others(tmp_path):
+    file = tmp_path / "state.json"
+    state.save(file, "one", [{"n": 1}])
+    state.save(file, "two", [{"n": 2}])
+
+    assert state.load(file, "one") == [{"n": 1}]
+    assert state.load(file, "two") == [{"n": 2}]
+
+
+def test_changed_check_rules_ask_again(tmp_path, monkeypatch):
+    world = World(tmp_path, names=("a",))
+    world.check(Reviewer(findings={file_of("a"): [file_of("a")]}))
+    rules = tmp_path / "rules.md"
+    rules.write_text("new rules", encoding="utf-8")
+    monkeypatch.setattr(checker, "SPEC", rules)
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2
+
+
+def test_a_page_deleted_during_the_check_does_not_stop_the_other_marks(tmp_path):
+    world = World(tmp_path)
+    reviewer = Reviewer()
+
+    def ask(prompt, schema, cwd):
+        world.wiki.pages.pop(("plugin/a", "en"), None)
+        return reviewer(prompt, schema, cwd)
+
+    result = world.check(ask)
+
+    assert result.error == ""
+    assert verified() == ["b"]
+    assert "`plugin/a` (en): offen (not readable" in report(result)
+
+
+def test_blocked_pages_appear_in_the_report(tmp_path):
+    world = World(tmp_path, names=("a",))
+    project = world.plan()
+    project.pages.append(planner.PagePlan("plugin/overview", "en", "blocked", "several source repositories: x, y"))
+    world.wiki.pages[("plugin/overview", "en")] = {"updatedAt": STAMP, "content": "o"}
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert "`plugin/overview` (en): nicht geprüft (several source repositories: x, y)" in report(result)
+
+
+def test_every_answer_is_on_disk_before_the_next_call(tmp_path):
+    world = World(tmp_path, names=("a",))
+    reviewer, saved = Reviewer(), []
+
+    def ask(prompt, schema, cwd):
+        file = world.reports / "r1" / "plugin.runs.json"
+        saved.append(len(json.loads(file.read_text(encoding="utf-8"))) if file.exists() else 0)
+        return reviewer(prompt, schema, cwd)
+
+    world.check(ask)
+
+    assert saved == [0, 1]
+
+
+def test_the_batch_size_and_timeout_fit_runs_at_maximum_effort():
+    assert checker.PATHS_PER_RUN == 6
+    assert claude_run.Settings().timeout == 7200
 
 
 # --- nothing gets lost -----------------------------------------------------------------

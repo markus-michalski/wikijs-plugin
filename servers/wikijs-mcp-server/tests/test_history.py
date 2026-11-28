@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import pytest
 from tools.history import (
-    all_sources,
+    current_sources,
     flag_finding,
     flagged_pages,
     get_page_history,
     get_verified_refs,
+    latest_id,
     latest_sources,
     log_page_change,
     mark_verified,
+    newest_verified_ids,
 )
 
 UPDATED_AT = "2026-10-01T10:00:00.000Z"
@@ -194,7 +196,23 @@ class TestSources:
         for repo in ("a", "b", "a", ""):
             _written(repo)
 
-        assert all_sources() == {("p", "de"): {"a", "b"}}
+        assert current_sources() == {("p", "de"): {"a", "b"}}
+
+    def test_a_verification_settles_the_repositories_named_before_it(self):
+        _written("mistake")
+        _verified()
+        _written("later")
+
+        assert current_sources() == {("p", "de"): {"repo", "later"}}
+
+    def test_points_in_time_can_be_compared_with_verifications(self):
+        assert latest_id() == 0
+        _written("repo")
+        before = latest_id()
+        _verified()
+        _finding()
+
+        assert before < newest_verified_ids()[("p", "de")] < latest_id()
 
 
 class TestFindings:

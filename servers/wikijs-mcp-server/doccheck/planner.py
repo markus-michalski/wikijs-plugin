@@ -92,7 +92,7 @@ def build_plan(
 ) -> Plan:
     verified = {(r["page_path"], r["locale"]): r for r in history.get_verified_refs()}
     written = history.latest_sources()
-    named = history.all_sources()
+    named = history.current_sources()
     flagged = history.flagged_pages()
 
     def repos_of(key: Key) -> set[str]:

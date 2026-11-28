@@ -48,7 +48,7 @@ ohne Link erscheinen, wenn sie fuer Leser relevant ist:
 ![License](https://img.shields.io/badge/license-{LIZENZ}-blue.svg)
 ```
 
-Bei privaten Repos entfallen auch alle anderen Links nach GitHub: Abschnitt 21 "Support" nennt nur
+Bei privaten Repos entfallen auch alle anderen Links nach GitHub: Abschnitt 20 "Support" nennt nur
 die Support-Mail (keine GitHub Issues).
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -210,6 +210,8 @@ Nach dem `composer require` (beide Tabs, IMMER in dieser Reihenfolge):
   (Interfaces, Value-Objects, Service-IDs, Twig-Funktions-/Hook-Namen, Routen-Namen,
   Target-/Config-Codes), diese Zusage 1:1 uebernehmen statt neu zu formulieren - sie ist die
   vertragliche Grundlage fuer Integratoren
+- Interfaces und Service-IDs aus einer solchen Zusage sind ausdruecklich fuer Integratoren
+  freigegeben, also vorgesehene Erweiterungspunkte und keine Interna
 - Nur aufnehmen, wenn das Plugin das tatsaechlich dokumentiert; sonst Abschnitt weglassen
 
 ### 17. Bekannte Einschraenkungen

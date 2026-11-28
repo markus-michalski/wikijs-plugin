@@ -226,6 +226,7 @@ class _Check:
         self.files = {page_file(page): page for page in project.pages}
         self.records: list[Record] = []
         self.revisions: dict[str, str] = {}
+        self.verified_since: dict[Key, int] = {}
 
     def run(self, work: Path, recheck: bool) -> None:
         project = self.project
@@ -236,37 +237,42 @@ class _Check:
         fingerprint = _fingerprint(project, self.settings)
         todo = [page for page in project.to_check if page_file(page) in self.revisions]
         wanted = {page_file(page) for page in todo}
-        for record in earlier:
-            unchanged = self._unchanged(record)
-            if record["fingerprint"] != fingerprint or not unchanged:
-                continue
-            # A finished batch still answers for its unchanged pages; an unfinished one is
-            # only worth finishing when all of its pages are still to be checked.
-            if not _missing(record) or set(record["pages"]) <= wanted & unchanged:
-                self.records.append(record)
-        self.result.earlier = {file for r in self.records if not _missing(r) for file in self._unchanged(r)}
-        covered = {file for record in self.records for file in self._unchanged(record)}
-        for batch in _batches([page for page in todo if page_file(page) not in covered]):
-            files = [page_file(page) for page in batch]
-            self.records.append(
-                {
-                    "fingerprint": fingerprint,
-                    "pages": {file: self.revisions[file] for file in files},
-                    "revisions": dict(self.revisions),
-                    "answers": {},
-                }
-            )
+        # An earlier batch counts as long as one of its pages or findings still applies.
+        self.records = [
+            record
+            for record in earlier
+            if record["fingerprint"] == fingerprint and (self._unchanged(record) or self._current_findings(record))
+        ]
+        self.result.earlier = {file for record in self.records for file in self._answered(record)}
+        # An unfinished batch is only worth finishing while all its pages still need the answer.
+        resumable = [
+            record
+            for record in self.records
+            if _missing(record) and set(record["pages"]) <= (wanted & self._unchanged(record)) - self.result.earlier
+        ]
+        covered = self.result.earlier.union(*(record["pages"] for record in resumable))
+        new = [
+            {
+                "fingerprint": fingerprint,
+                "pages": {file: self.revisions[file] for file in files},
+                "revisions": dict(self.revisions),
+                "answers": {},
+            }
+            for batch in _batches([page for page in todo if page_file(page) not in covered])
+            if (files := [page_file(page) for page in batch])
+        ]
+        self.records += new
         state.save(self.state_file, project.repo, self.records)
+        unfinished = resumable + new
         for record in self.records:
-            if not _missing(record):
-                self._flag(record)
-        open_records = [record for record in self.records if _missing(record)]
-        if open_records:
+            if record not in unfinished:
+                self._withdraw(record)
+        if unfinished:
             projects.clone_at(project.checkout, project.target.sha, work / "repo")
             shutil.copyfile(SPEC, work / "spec.md")
-        for record in open_records:
+        for record in unfinished:
             self._complete(record, work)
-            self._flag(record)
+            self._withdraw(record)
         self._judge_pages(wanted)
 
     def _complete(self, record: Record, work: Path) -> None:
@@ -285,6 +291,7 @@ class _Check:
                 "answer": dict(answer),
                 "models": list(getattr(answer, "models", [])),
                 "effort": self.settings.effort,
+                "seen": history.latest_id(),  # a later verification settles these findings
             }
             state.save(self.state_file, self.project.repo, self.records)
             self.result.runs.append({"run": label, "pages": files, **record["answers"][label]})
@@ -293,6 +300,16 @@ class _Check:
     def _unchanged(self, record: Record) -> set[str]:
         """The batch pages that still read as they did when the batch was checked."""
         return {file for file, revision in record["pages"].items() if self.revisions.get(file) == revision}
+
+    def _answered(self, record: Record) -> set[str]:
+        """The unchanged pages both runs of a finished batch gave a verdict for."""
+        if _missing(record):
+            return set()
+        return {
+            file
+            for file in self._unchanged(record)
+            if all(_verdict(record["answers"][label]["answer"], file) != "kein Urteil" for label in _RUNS)
+        }
 
     def _current_findings(self, record: Record) -> list[dict[str, Any]]:
         """Findings about pages that still read as they did when the finding was made."""
@@ -303,13 +320,25 @@ class _Check:
             and record["revisions"].get(file) == self.revisions[file]
         ]
 
-    def _flag(self, record: Record) -> None:
-        """A standing finding on a page that counts as verified withdraws that verification."""
-        assert self.project.target
+    def _standing(self, record: Record) -> list[dict[str, Any]]:
+        """Current findings that no later verification of their page has settled."""
+        standing = []
         for finding in self._current_findings(record):
             page = self.files[finding["page"]]
+            seen = record["answers"][str(finding["run"])]["seen"]
+            if self.verified_since.get((page.path, page.locale), 0) <= seen:
+                standing.append(finding)
+        return standing
+
+    def _withdraw(self, record: Record) -> None:
+        """A standing finding on a page with a verified ref withdraws that verification."""
+        assert self.project.target
+        self.verified_since = history.newest_verified_ids()
+        verified = {(row["page_path"], row["locale"]) for row in history.get_verified_refs()}
+        for finding in self._standing(record):
+            page = self.files[finding["page"]]
             key = (page.path, page.locale)
-            if page.state != "current" or finding["status"] == "refuted" or key in self.result.flagged:
+            if finding["status"] == "refuted" or key not in verified:
                 continue
             history.flag_finding(
                 page_path=page.path,
@@ -318,34 +347,41 @@ class _Check:
                 source_ref=self.project.target.sha,
                 page_updated_at=self.revisions[finding["page"]],
             )
+            verified.discard(key)
             self.result.flagged.append(key)
 
     def _judge_pages(self, wanted: set[str]) -> None:
         """Marks happen last: any finding from any batch keeps its page open."""
         target = self.project.target
         assert target
-        disputed = {finding["page"] for record in self.records for finding in self._current_findings(record)}
-        for record in self.records:
-            for file in record["pages"]:
-                if file not in wanted & self._unchanged(record):
-                    continue
-                page = self.files[file]
-                said = [_verdict(record["answers"][label]["answer"], file) for label in _RUNS]
-                if said != ["pass", "pass"]:
-                    page.reason = f"Lauf 1: {said[0]}, Lauf 2: {said[1]}"
-                elif file in disputed:
-                    page.reason = "finding from another batch"
-                elif not target.markable:
-                    page.reason = target.note
-                else:
-                    self._mark(page, self.revisions[file])
-                    continue
-                if file in self.result.earlier:
-                    page.reason += "; aus früherem Lauf, --recheck prüft neu"
+        self.verified_since = history.newest_verified_ids()
+        disputed = {finding["page"] for record in self.records for finding in self._standing(record)}
+        for file in sorted(wanted):
+            holding = [r for r in self.records if file in self._unchanged(r) and not _missing(r)]
+            if not holding:
+                continue
+            record = next((r for r in reversed(holding) if file in self._answered(r)), holding[-1])
+            page = self.files[file]
+            said = [_verdict(record["answers"][label]["answer"], file) for label in _RUNS]
+            if said != ["pass", "pass"]:
+                page.reason = f"Lauf 1: {said[0]}, Lauf 2: {said[1]}"
+            elif file in disputed:
+                page.reason = "finding from another batch"
+            elif not target.markable:
+                page.reason = target.note
+            else:
+                self._mark(page, self.revisions[file])
+                continue
+            if file in self.result.earlier:
+                page.reason += "; aus früherem Lauf, --recheck prüft neu"
 
     def _mark(self, page: PagePlan, revision: str) -> None:
         assert self.project.target
-        live = pages.get_page(self.client, path=page.path, locale=page.locale)
+        try:
+            live = pages.get_page(self.client, path=page.path, locale=page.locale)
+        except ValueError as error:
+            page.reason = f"not readable: {error}"
+            return
         if live.get("updatedAt") != revision:
             page.reason = "changed during the check"
             return
@@ -362,10 +398,9 @@ class _Check:
     def collect(self) -> None:
         """Findings and undocumented items of all batches, for the report."""
         for record in self.records:
-            for finding in self._current_findings(record):
-                page = self.files.get(finding.get("page", ""))
-                finding["path"] = page.path if page else finding.get("page")
-                finding["locale"] = page.locale if page else "?"
+            for finding in self._standing(record):
+                page = self.files[finding["page"]]
+                finding["path"], finding["locale"] = page.path, page.locale
                 finding["id"] = f"F{len(self.result.findings) + 1}"
                 self.result.findings.append(finding)
             for label in _RUNS:
@@ -391,10 +426,12 @@ def render_report(project: ProjectPlan, result: ProjectResult, settings: Setting
         key = (page.path, page.locale)
         if page.state == "check":
             status = "verifiziert" if key in result.marked else f"offen ({page.reason})"
+            if key in result.flagged:
+                status += ", frühere Verifizierung zurückgezogen"
         elif page.state == "blocked":
             status = f"nicht geprüft ({page.reason})"
         elif key in result.flagged:
-            status = "verifiziert, aber neue Fundstelle: gilt wieder als offen"
+            status = "verifiziert, aber neue Fundstelle: Verifizierung zurückgezogen"
         else:
             continue
         lines.append(f"- `{page.path}` ({page.locale}): {status}")

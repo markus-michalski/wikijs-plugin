@@ -89,11 +89,12 @@ def _print_plan(plan: planner.Plan) -> None:
     )
 
 
-def _summary(plan: planner.Plan, outcomes: list[str]) -> str:
+def _summary(plan: planner.Plan, outcomes: list[str], unfinished: dict[str, str]) -> str:
     """Everything a run covered and everything it did not."""
     lines = ["# doc-check", "", "## Geprüfte Projekte", "", *(outcomes or ["Keine."]), "", "## Nicht geprüft", ""]
-    blocked = [f"- {project.repo}: {_blocked(project)}" for project in plan.projects if _blocked(project)]
-    lines += blocked or ["Kein Projekt blockiert."]
+    skipped = [f"- {repo}: {reason}" for repo, reason in unfinished.items()]
+    skipped += [f"- {project.repo}: {_blocked(project)}" for project in plan.projects if _blocked(project)]
+    lines += skipped or ["Kein Projekt blockiert oder ausgelassen."]
     lines += ["", "## Seiten ohne Verlauf", ""]
     lines += [f"- `{path}` ({locale})" for path, locale in plan.unmapped] or ["Keine."]
     return "\n".join(lines) + "\n"
@@ -120,6 +121,7 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
     report_dir = REPORT_ROOT / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     failed = bool(options.project) and any(_blocked(project) for project in plan.projects)
     outcomes: list[str] = []
+    unfinished = {project.repo: "nicht begonnen" for project in work}
     consecutive = 0
     print(f"{len(work)} project(s) to check, reports in {report_dir}")
     for project in plan.projects:
@@ -132,6 +134,7 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
     try:
         for number, project in enumerate(work, start=1):
             print(f"[{number}/{len(work)}] {project.repo}: {len(project.to_check)} page(s)", flush=True)
+            unfinished[project.repo] = "unterbrochen"
             try:
                 result = checker.check_project(
                     project, client, ask, report_dir, settings=settings, recheck=options.recheck
@@ -139,6 +142,7 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
                 error = result.error
             except _ERRORS as failure:
                 result, error = None, str(failure)
+            del unfinished[project.repo]
             if result:
                 confirmed = sum(f.get("status") == "confirmed" for f in result.findings)
                 line = (
@@ -158,7 +162,7 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
                 break
     finally:
         report_dir.mkdir(parents=True, exist_ok=True)
-        (report_dir / "summary.md").write_text(_summary(plan, outcomes), encoding="utf-8")
+        (report_dir / "summary.md").write_text(_summary(plan, outcomes, unfinished), encoding="utf-8")
     if failed:
         print("Answers already received are kept; a new run continues from there.", file=sys.stderr)
     return 1 if failed else 0

@@ -146,9 +146,38 @@ def latest_sources() -> dict[tuple[str, str], dict[str, Any]]:
     return {(row["page_path"], row["locale"]): dict(row) for row in rows}
 
 
-def all_sources() -> dict[tuple[str, str], set[str]]:
-    """Every source repo ever named, per (page, locale)."""
-    query = "SELECT DISTINCT page_path, locale, source_repo FROM page_history WHERE source_repo != ''"
+def latest_id() -> int:
+    """Id of the newest history entry: a point in time to compare later entries with."""
+    with db_connection() as conn:
+        row = conn.execute("SELECT MAX(id) AS id FROM page_history").fetchone()
+    return int(row["id"] or 0)
+
+
+def newest_verified_ids() -> dict[tuple[str, str], int]:
+    """Id of the newest verification per (page, locale), withdrawn ones included."""
+    query = "SELECT page_path, locale, MAX(id) AS id FROM page_history WHERE verified = 1 GROUP BY page_path, locale"
+    with db_connection() as conn:
+        rows = conn.execute(query).fetchall()
+    return {(row["page_path"], row["locale"]): int(row["id"]) for row in rows}
+
+
+def current_sources() -> dict[tuple[str, str], set[str]]:
+    """Source repos named since the newest verification, per (page, locale).
+
+    A page that was never verified lists every repo ever named, so that verifying
+    it with the right one settles an entry made by mistake.
+    """
+    query = """
+        SELECT DISTINCT page_path, locale, source_repo
+        FROM page_history
+        WHERE source_repo != ''
+          AND id >= (
+              SELECT COALESCE(MAX(v.id), 0) FROM page_history v
+              WHERE v.page_path = page_history.page_path
+                AND v.locale = page_history.locale
+                AND v.verified = 1
+          )
+    """
     with db_connection() as conn:
         rows = conn.execute(query).fetchall()
     found: dict[tuple[str, str], set[str]] = {}

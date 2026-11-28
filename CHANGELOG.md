@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   customise. Internals do not count as undocumented, and wrong claims about them are removed
 - `docs-wiki` updates and quality upgrades read the latest `doc-check` report of the project and
   fix the findings that still apply
+- OXID, Shopware and osTicket templates have an optional `extending` subpage for extension points
+  meant for third parties
 - `wikijs_get_verified_refs` no longer returns a page for which `doc-check` found a deviation
   after its last verification
 

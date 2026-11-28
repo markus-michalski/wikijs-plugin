@@ -181,8 +181,8 @@ def test_only_limits_the_plan_to_the_named_projects(root):
 
 def test_a_page_fed_by_several_checkouts_is_not_judged_against_one(root):
     for name in ("one", "two"):
-        repo = make_repo(root, name)
-        verified("overview", git(repo, "rev-parse", "HEAD"), repo=name)
+        make_repo(root, name)
+        history.log_page_change(page_path="overview", locale="de", source_repo=name, source_ref="x")
 
     plan = plan_for(FakeWiki({("overview", "de"): "x", ("overview", "en"): "y"}), root)
 
@@ -338,10 +338,87 @@ def test_git_never_waits_for_input_and_reads_utf8(root, tmp_path, monkeypatch):
     projects.clone_at(repo, projects.resolve_commit(repo, "HEAD"), tmp_path / "clone")
 
     for command, options in seen:
+        assert options["stdin"] == projects.subprocess.DEVNULL, command
         assert options["env"]["GIT_TERMINAL_PROMPT"] == "0", command
         assert (options["encoding"], options["errors"]) == ("utf-8", "replace"), command
     (fetching,) = [options for command, options in seen if "fetch" in command]
     assert fetching["env"]["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+
+
+def test_verifying_with_the_right_repository_clears_a_wrong_entry(root):
+    """One mistaken entry must not block a page for good."""
+    for name in ("right", "wrong"):
+        make_repo(root, name)
+    sha = git(root / "right", "rev-parse", "HEAD")
+    history.log_page_change(page_path="plugin/hub", locale="de", source_repo="wrong", source_ref="x")
+    history.log_page_change(page_path="plugin/hub", locale="de", source_repo="right", source_ref=sha)
+    assert plan_for(FakeWiki({("plugin/hub", "de"): "x"}), root).projects[0].pages[0].state == "blocked"
+
+    verified("plugin/hub", sha, repo="right")
+
+    (project,) = plan_for(FakeWiki({("plugin/hub", "de"): "x"}), root).projects
+    assert (project.repo, project.pages[0].state) == ("right", "current")
+
+
+def test_refs_of_a_page_with_several_sources_do_not_decide_the_target(root):
+    for name in ("one", "two"):
+        make_repo(root, name)
+    git(root / "two", "tag", "v1.0.0")
+    outside = side_commit(root / "two")
+    history.log_page_change(page_path="overview", locale="de", source_repo="one", source_ref="x")
+    history.log_page_change(page_path="overview", locale="de", source_repo="two", source_ref=outside)
+    history.log_page_change(page_path="two/hub", locale="de", source_repo="two", source_ref="x")
+
+    (project,) = plan_for(FakeWiki({("overview", "de"): "x", ("two/hub", "de"): "y"}), root).projects
+
+    assert (project.repo, project.target.name, project.target.markable) == ("two", "v1.0.0", True)
+
+
+def test_without_origin_head_the_remote_main_branch_is_used(root, tmp_path):
+    origin, repo = clone_of(root, tmp_path)
+    git(repo, "remote", "set-head", "origin", "--delete")
+    git(repo, "tag", "v1.0.0")
+    newer = commit(origin, "src/app.txt", "two")
+    projects.fetch(repo)
+
+    target = projects.select_target(repo, [newer])
+
+    assert (target.name, target.markable) == ("origin/main", True)
+
+
+def test_master_counts_as_a_default_branch(root):
+    repo = make_repo(root, "plugin")
+    git(repo, "branch", "-m", "master")
+
+    assert projects.select_target(repo, []).markable is True
+
+
+@pytest.mark.parametrize(
+    "environment, setting",
+    [({"GIT_SSH": "plink"}, None), ({"GIT_SSH_VARIANT": "plink"}, None),
+     ({"GIT_SSH_COMMAND": "ssh -i key"}, None), ({}, "plink.exe")],
+    ids=["git-ssh", "variant", "command", "core-ssh-command"],
+)
+def test_a_configured_ssh_is_left_alone(root, tmp_path, monkeypatch, environment, setting):
+    _, repo = clone_of(root, tmp_path)
+    if setting:
+        git(repo, "config", "core.sshCommand", setting)
+    for name in ("GIT_SSH", "GIT_SSH_VARIANT", "GIT_SSH_COMMAND"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    seen = []
+    real = projects.subprocess.run
+
+    def run(command, **options):
+        seen.append((command, options))
+        return real(command, **options)
+
+    monkeypatch.setattr(projects.subprocess, "run", run)
+    projects.fetch(repo)
+
+    (fetching,) = [options for command, options in seen if "fetch" in command]
+    assert fetching["env"].get("GIT_SSH_COMMAND") == environment.get("GIT_SSH_COMMAND")
 
 
 def test_the_listing_is_read_completely():

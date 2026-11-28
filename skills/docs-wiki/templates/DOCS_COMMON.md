@@ -226,6 +226,7 @@ Alles andere steht auf Unterseiten.
 | `installation` | Installation (Tabs), Update, Deinstallation, Cronjobs/Scheduled Tasks | immer |
 | `configuration` | Einstellungen, Admin-Oberflaeche, Praxis-Beispiele | immer, wenn es etwas zu konfigurieren gibt |
 | `troubleshooting` | Fehlerbehebung (Symptoms → Check → Solution), bekannte Einschraenkungen, FAQ | immer |
+| `extending` | Fuer Dritte vorgesehene Erweiterungspunkte: Events, Template-Bloecke und -Variablen, Signals | nur wenn vorhanden |
 | typ-spezifisch | siehe Tabelle "Seite → Sektionen" im jeweiligen Typ-Template (z.B. `shop-api`, `storefront`, `extending`, `tools`, `options`) | bei Inhalt |
 
 Bei Projekten mit sehr vielen gleichartigen Eintraegen (z.B. Skills, Check-Typen) ist eine
@@ -289,7 +290,8 @@ Skill beim naechsten Update oder Upgrade vor, sie zu loeschen:
 
 1. DE und EN laden (`wikijs_get_page`). Inhalte, die nach "Nur Anwender-Wissen" auf eine Seite
    gehoeren, der passenden Unterseite zuweisen (z.B. Exit-Codes zu `options`, Erweiterungspunkte
-   zu `extending`). Dem User nennen, was wohin wandert und was entfaellt
+   zu `extending`). Fehlt die Zielseite, wird sie angelegt, statt den Inhalt fallen zu lassen. Dem
+   User nennen, was wohin wandert und was entfaellt
 2. Den User fragen (AskUserQuestion). Ohne ausdrueckliche Zustimmung bleibt die Seite bestehen:
    Dann werden nur falsche Aussagen auf ihr gestrichen, und das Update laeuft normal weiter
 3. Mit Zustimmung, in dieser Reihenfolge: die Zielseiten pruefen und veroeffentlichen wie jede
@@ -298,6 +300,11 @@ Skill beim naechsten Update oder Upgrade vor, sie zu loeschen:
    Seiten liegen danach im Papierkorb (`wikijs_restore_page`)
 
 Die Zustimmung gilt nur fuer die Seiten des genannten Projekts.
+
+Eine Kategorie-Karte ohne `technical`-Link ist waehrend dieser Umstellung eine gewollte Ausnahme
+von der Regel, den Aufbau der Geschwisterkarten zu uebernehmen: Neue Karten entstehen ohne den
+Link, auch wenn aeltere ihn noch haben. Geschwisterkarten werden dafuer nicht geaendert, und der
+Link wird nicht wieder ergaenzt.
 
 ### Bestehende Einzelseite umbauen (Update und Qualitaets-Upgrade)
 
@@ -589,6 +596,8 @@ User nennen, welcher Bericht verwendet wird. Gibt es keinen, ohne Rueckfrage wei
   und die aktuelle Seite pruefen und nur beheben, was noch zutrifft. `refuted` wird ignoriert
 - Betrifft eine zutreffende Fundstelle eine Seite ausserhalb des Updates, gehoert sie dazu
 - Aus "Undokumentiert" nur ergaenzen, was unter "Nur Anwender-Wissen" faellt
+- Steht im neuesten Bericht "Abgebrochen", zusaetzlich die aelteren Berichte des Projekts bis
+  einschliesslich des neuesten ohne diesen Vermerk lesen
 - Den Bericht nicht aendern oder loeschen
 
 ### Bestehende Doku updaten

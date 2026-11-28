@@ -26,6 +26,7 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 | Konfiguration | `.../configuration` | 8 |
 | Verwendung | `.../usage` | 9 |
 | Fehlerbehebung | `.../troubleshooting` | 10, 11 |
+| Erweiterbarkeit | `.../extending` | 14 (nur wenn vorhanden) |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -108,6 +109,10 @@ Danach: Plugin aktivieren (Admin Panel → Verwalten → Plugins)
 - GitHub Issue Tracker Link
 - "Beim Melden angeben:" Liste
 
+### 14. Erweiterbarkeit (nur wenn fuer Dritte vorgesehen)
+- Signals, die das Plugin selbst ausloest: Name, Zeitpunkt, Daten
+- Variablen, die zum Anpassen eigener Vorlagen gedacht sind
+
 
 ## Mermaid-Diagramm-Vorlage
 
@@ -145,4 +150,4 @@ sequenceDiagram
 2. **mermaid-expert** → Ablauf-Diagramm aus Anwendersicht, ggf. API-Sequenzdiagramm
 3. **tutorial-engineer** → Installation als Tabs, Use-Case-basierte Anleitungen
 4. **api-documenter** → Nur falls Plugin API-Endpunkte bereitstellt
-5. **reference-builder** → Admin-Settings-Tabelle, Signal-Hook-Tabelle
+5. **reference-builder** → Admin-Settings-Tabelle

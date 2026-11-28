@@ -14,11 +14,11 @@ from tools import history
 
 from tests.doccheck_helpers import FakeWiki, commit, git, make_repo
 
-NAMES = ("a", "b", "c", "d")
+NAMES = ("a", "b", "c", "d", "e")
 
 
 class Wired:
-    """Four projects, a fake wiki and a recorded stand-in for the per-project check."""
+    """Five projects, a fake wiki and a recorded stand-in for the per-project check."""
 
     def __init__(self, monkeypatch, tmp_path: Path) -> None:
         self.root = tmp_path / "projekte"
@@ -112,7 +112,52 @@ def test_a_success_resets_the_failure_count(wired):
 
     wired.main("run", "--all")
 
-    assert wired.checked == list(NAMES)
+    assert wired.checked == list(NAMES), "without the reset the run would end at d"
+
+
+def test_the_summary_names_the_projects_a_stopped_run_never_reached(wired):
+    wired.errors.update({name: "usage limit" for name in NAMES})
+
+    wired.main("run", "--all")
+
+    open_part = wired.summary().split("## Nicht geprüft")[1]
+    assert "- d: nicht begonnen" in open_part and "- e: nicht begonnen" in open_part
+    assert "Kein Projekt" not in open_part
+
+
+def test_the_summary_names_the_interrupted_project(wired, monkeypatch):
+    def interrupted(project, *args, **options):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(checker, "check_project", interrupted)
+
+    assert wired.main("run", "--all") == 130
+
+    open_part = wired.summary().split("## Nicht geprüft")[1]
+    assert "- a: unterbrochen" in open_part and "- b: nicht begonnen" in open_part
+
+
+def test_run_shows_unmapped_pages_and_fetch_notes(wired, monkeypatch, capsys):
+    wired.wiki.pages[("loose/page", "en")] = {"updatedAt": "x", "content": ""}
+    monkeypatch.setattr(projects, "fetch", lambda repo: "git fetch failed, local state used")
+
+    cli.main(["run", "--project", "a", "--projects-root", str(wired.root)])
+
+    out = capsys.readouterr().out
+    assert "1 page(s) without history" in out
+    assert "Note a: git fetch failed" in out
+
+
+def test_the_projects_folder_may_be_set_in_the_env_file(wired, monkeypatch):
+    """make_client() loads ~/.wikijs-plugin/.env, so the folder is read after it."""
+
+    def client_that_loads_the_env_file():
+        monkeypatch.setenv(cli.ROOT_VARIABLE, str(wired.root))
+        return wired.wiki
+
+    monkeypatch.setattr(cli, "make_client", client_that_loads_the_env_file)
+
+    assert cli.main(["plan", "--no-fetch"]) == 0
 
 
 def test_an_error_escaping_a_check_counts_as_a_failure(wired, monkeypatch):

@@ -477,7 +477,10 @@ def mark_verified(
 
 
 def get_verified_refs(*, path: str | None = None, locale: str | None = None) -> dict[str, Any]:
-    """Read-only: newest verified ref per page and locale (all pages when path is omitted)."""
+    """Read-only: newest verified ref per page and locale (all pages when path is omitted).
+
+    Pages with a doc-check finding newer than their verification are omitted.
+    """
     if path is not None:
         path = _normalize_verification_path(path)
     if locale is not None:

@@ -34,6 +34,7 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 | Konfiguration | `.../configuration` | 8, 9, 11 |
 | Storefront | `.../storefront` | 10 |
 | Fehlerbehebung | `.../troubleshooting` | 13, 14 |
+| Erweiterbarkeit | `.../extending` | 17 (nur wenn vorhanden) |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -137,6 +138,10 @@ bin/console cache:clear
 ### 16. Support
 - E-Mail: support@markus-michalski.net
 - Oder GitHub Issues (bei Open Source)
+
+### 17. Erweiterbarkeit (nur wenn fuer Dritte vorgesehen)
+- Events, die das Plugin ausloest: Name, Zeitpunkt, Daten
+- Twig-Bloecke und Variablen, die zum Anpassen eigener Templates gedacht sind
 
 
 ## Mermaid-Diagramm-Vorlage

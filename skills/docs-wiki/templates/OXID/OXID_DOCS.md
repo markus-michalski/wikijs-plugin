@@ -34,6 +34,7 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 | Konfiguration | `.../configuration` | 8, 10 |
 | Console Commands | `.../commands` | 9 |
 | Fehlerbehebung | `.../troubleshooting` | 11, 12 |
+| Erweiterbarkeit | `.../extending` | 15 (nur wenn vorhanden) |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -113,9 +114,13 @@ vendor/bin/oe-console oe:cache:clear
 
 ### 14. Support
 
+### 15. Erweiterbarkeit (nur wenn fuer Dritte vorgesehen)
+- Events, die das Modul ausloest: Name, Zeitpunkt, Daten
+- Template-Bloecke und Variablen, die zum Anpassen eigener Templates gedacht sind
+
 ## Mermaid-Diagramm-Vorlage
 
-Module-Chain / Event-Flow:
+Ablauf aus Anwendersicht:
 
 ````markdown
 ::block-diagram
@@ -143,6 +148,6 @@ graph LR
 ## Agent-Einsatz fuer OXID 7
 
 1. **docs-architect** → metadata.php, composer.json, services.yaml, src/ analysieren
-2. **mermaid-expert** → Module-Chain-Diagramm, Command-Flow
+2. **mermaid-expert** → Ablauf-Diagramm, Command-Flow
 3. **tutorial-engineer** → Installation als Tabs, Console Commands Beispiele
-4. **reference-builder** → Settings-Tabelle, Console Commands, Chain Extensions
+4. **reference-builder** → Settings-Tabelle, Console Commands, vorgesehene Erweiterungspunkte

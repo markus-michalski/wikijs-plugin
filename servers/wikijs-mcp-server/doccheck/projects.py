@@ -80,15 +80,22 @@ def fetch(repo: Path) -> str:
     """Refresh remote branches and tags; returns a note when that was not possible."""
     if not git(repo, "config", "--get", "remote.origin.url").stdout.strip():
         return ""
-    ssh = os.environ.get("GIT_SSH_COMMAND") or git(repo, "config", "--get", "core.sshCommand").stdout.strip()
-    batch = {"GIT_SSH_COMMAND": f"{ssh or 'ssh'} -o BatchMode=yes"}
+    # A configured ssh (plink, a wrapper, special keys) stays as it is: its options are unknown,
+    # and GIT_SSH_COMMAND would override it. Only the plain default is kept from prompting.
+    custom = any(os.environ.get(name) for name in ("GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT"))
+    custom = custom or bool(git(repo, "config", "--get", "core.sshCommand").stdout.strip())
+    batch = {} if custom else {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
     done = git(repo, "fetch", "--quiet", "--tags", "origin", env=batch)
     return "" if done.returncode == 0 else "git fetch failed, local state used"
 
 
+def _version(tag: str) -> list[int]:
+    return [int(part) for part in tag.removeprefix("v").split(".")]
+
+
 def _latest_release(repo: Path) -> str | None:
     tags = [tag for tag in git(repo, "tag", "--list").stdout.split() if _RELEASE_TAG.match(tag)]
-    return max(tags, key=lambda tag: [int(part) for part in tag.removeprefix("v").split(".")], default=None)
+    return max(tags, key=_version, default=None)
 
 
 def _branch_candidates(repo: Path) -> list[str]:

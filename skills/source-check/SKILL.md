@@ -273,7 +273,8 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
   beschreiben. Enthält keiner von beiden alle Stände der Seiten (etwa nach einem Squash-Merge), wird
   gegen den ausgecheckten Stand geprüft, aber nichts als verifiziert gespeichert.
 - Nicht geprüft werden Seiten ohne Verlaufseintrag, Projekte ohne Checkout und Seiten, die aus
-  mehreren Repositories stammen. `plan` und `summary.md` nennen sie.
+  mehreren Repositories stammen. `plan` und `summary.md` nennen sie. Wurde irrtümlich ein falsches
+  Repository vermerkt, genügt es, die Seite mit dem richtigen als verifiziert zu markieren.
 
 **Wie geprüft wird**
 
@@ -286,9 +287,11 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
 - Als verifiziert gilt eine Seite nur, wenn beide Läufe sie ohne Fundstelle bestehen, auch aus den
   übrigen Prüfungen des Projekts keine Fundstelle zu ihr vorliegt und sie sich während der Prüfung
   nicht geändert hat.
-- Findet ein Lauf eine nicht widerlegte Abweichung auf einer bereits verifizierten Seite, verliert
-  sie diesen Status: `wikijs_get_verified_refs` liefert sie nicht mehr, und der nächste `plan` führt
-  sie als offen.
+- Findet ein Lauf eine nicht widerlegte Abweichung auf einer Seite mit Verified Ref, verliert sie
+  diesen Status: `wikijs_get_verified_refs` liefert sie nicht mehr, und der nächste `plan` führt sie
+  als offen.
+- Wird eine Seite nach einer Fundstelle erneut verifiziert (`wikijs_mark_verified`), gilt die
+  Fundstelle als erledigt und wirkt in späteren Läufen nicht mehr.
 
 **Ergebnis und Fortsetzung**
 
@@ -296,8 +299,10 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
   einem Bericht je Projekt, den Rohantworten und `summary.md`. Korrigiert wird über den normalen
   `docs-wiki`-Update-Ablauf.
 - Erhaltene Antworten merkt sich `reports/state.json`. Ein neuer Start prüft nur, was noch keine
-  Antwort hat; offene Seiten werden erst wieder geprüft, wenn sich Seite, Code, Prüfregeln, Modell
-  oder Aufwand ändern. `--recheck` erzwingt eine neue Prüfung.
+  Antwort hat (auch Seiten, für die ein Lauf kein Urteil geliefert hat); offene Seiten werden erst
+  wieder geprüft, wenn sich Seite, Code, Prüfregeln, Modell oder Aufwand ändern. Fundstellen
+  bleiben bestehen, solange die betroffene Seite und der Code unverändert sind. `--recheck` verwirft
+  sie und prüft neu.
 - Scheitert ein Projekt, geht es mit dem nächsten weiter und der Lauf endet mit Fehlercode. Nach
   drei Fehlschlägen in Folge (zum Beispiel am Nutzungslimit) hört er auf.
 - Wer `~/.wikijs-plugin` selbst auf andere Rechner synchronisiert: Die Läufe starten ohne Hooks.

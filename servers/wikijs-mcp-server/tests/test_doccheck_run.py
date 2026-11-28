@@ -157,6 +157,35 @@ def test_the_preflight_names_the_missing_option():
         claude_run.preflight("claude", run=lambda command, **options: completed(help_text))
 
 
+@pytest.mark.parametrize(
+    "outcome",
+    [completed(" ".join(claude_run._FLAGS), 1), subprocess.TimeoutExpired("claude", 1), OSError("missing")],
+    ids=["exit", "timeout", "oserror"],
+)
+def test_a_claude_that_does_not_start_fails_the_preflight(outcome):
+    def run(command, **options):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    with pytest.raises(claude_run.ClaudeFailed):
+        claude_run.preflight("claude", run=run)
+
+
+def test_the_preflight_does_not_pass_secrets_on(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk")
+    monkeypatch.setenv("WIKIJS_API_TOKEN", "wiki")
+    seen = {}
+
+    def run(command, **options):
+        seen.update(options)
+        return completed(" ".join(claude_run._FLAGS))
+
+    claude_run.preflight("claude", run=run)
+
+    assert not {"ANTHROPIC_API_KEY", "WIKIJS_API_TOKEN"} & set(seen["env"])
+
+
 def test_the_preflight_checks_every_option_the_command_uses():
     command = claude_run.build_command("claude", {}, claude_run.Settings())
 
