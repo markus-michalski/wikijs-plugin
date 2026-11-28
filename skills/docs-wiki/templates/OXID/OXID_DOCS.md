@@ -29,12 +29,12 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `oxid7/{modul}` | 1, 3, 4, 5, 15, 16 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `oxid7/{modul}` | 1, 3, 4, 5, 13, 14 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 6, 7 |
-| Konfiguration | `.../configuration` | 8, 11 |
+| Konfiguration | `.../configuration` | 8, 10 |
 | Console Commands | `.../commands` | 9 |
-| Fehlerbehebung | `.../troubleshooting` | 12, 14 |
-| Technik | `.../technical` | 10, 13 |
+| Fehlerbehebung | `.../troubleshooting` | 11, 12 |
+| Erweiterbarkeit | `.../extending` | 15 (nur wenn vorhanden) |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -96,14 +96,10 @@ vendor/bin/oe-console oe:cache:clear
 | `oe-console mmd:{command}` | Beschreibung |
 ```
 
-### 10. Chain Extending (OXID-spezifisch, falls vorhanden)
-- Welche Core-Klassen erweitert werden
-- Tabelle: Original-Klasse | Erweiterte Klasse | Zweck
-
-### 11. Praxis-Beispiele
+### 10. Praxis-Beispiele
 - Konkrete Konfigurationsbeispiele
 
-### 12. Fehlerbehebung
+### 11. Fehlerbehebung
 - Mindestens 3 Probleme mit Symptoms → Check → Solution Pattern
 
 > Modulaktivierung schlaegt fehl? Cache leeren und erneut versuchen:
@@ -112,32 +108,27 @@ vendor/bin/oe-console oe:cache:clear
 > ```
 {.is-warning}
 
-### 13. Technische Details
-- Modul-Struktur als Code-Block (src/, metadata.php, etc.)
-- Architektur-Diagramm (Mermaid PFLICHT)
-- metadata.php Auszug
-- services.yaml Uebersicht
+### 12. FAQ
 
-### 14. FAQ
+### 13. Lizenz
 
-### 15. Lizenz
+### 14. Support
 
-### 16. Support
+### 15. Erweiterbarkeit (nur wenn fuer Dritte vorgesehen)
+- Events, die das Modul ausloest: Name, Zeitpunkt, Daten
+- Template-Bloecke und Variablen, die zum Anpassen eigener Templates gedacht sind
 
 ## Mermaid-Diagramm-Vorlage
 
-Module-Chain / Event-Flow:
+Ablauf aus Anwendersicht:
 
 ````markdown
 ::block-diagram
 ```mermaid
 graph TD
-    A["OXID Core Class"] --> B["Module Extension"]
-    B --> C{"Feature Enabled?"}
-    C -->|No| D["Parent Method"]
-    C -->|Yes| E["Extended Logic"]
-    E --> F["Process"]
-    F --> D
+    A["Shop Action"] --> B{"Feature Enabled?"}
+    B -->|No| C["Default Behaviour"]
+    B -->|Yes| D["Module Behaviour"]
 ```
 ::
 ````
@@ -148,10 +139,8 @@ Fuer Module mit Console Commands:
 ::block-diagram
 ```mermaid
 graph LR
-    A["CLI Command"] --> B["Service"]
-    B --> C["Repository/Model"]
-    C --> D["Database"]
-    D --> E["Output/File"]
+    A["CLI Command"] --> B["Shop Data"]
+    B --> C["Output/File"]
 ```
 ::
 ````
@@ -159,6 +148,6 @@ graph LR
 ## Agent-Einsatz fuer OXID 7
 
 1. **docs-architect** → metadata.php, composer.json, services.yaml, src/ analysieren
-2. **mermaid-expert** → Module-Chain-Diagramm, Command-Flow
+2. **mermaid-expert** → Ablauf-Diagramm, Command-Flow
 3. **tutorial-engineer** → Installation als Tabs, Console Commands Beispiele
-4. **reference-builder** → Settings-Tabelle, Console Commands, Chain Extensions
+4. **reference-builder** → Settings-Tabelle, Console Commands, vorgesehene Erweiterungspunkte

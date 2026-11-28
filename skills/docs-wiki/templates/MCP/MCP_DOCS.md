@@ -21,13 +21,12 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `mcp/{server}` | 1, 3, 4, 5, 6, 14, 15 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `mcp/{server}` | 1, 3, 4, 5, 6, 13, 14 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 7 |
 | Konfiguration | `.../configuration` | 8 |
 | Tools | `.../tools` | 9 (PFLICHT-Seite) |
 | Verwendung | `.../usage` | 10 |
-| Fehlerbehebung | `.../troubleshooting` | 11, 13 |
-| Technik | `.../technical` | 12 |
+| Fehlerbehebung | `.../troubleshooting` | 11, 12 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -116,6 +115,8 @@ npm install && npm run build
 }
 ```
 
+- Rate Limiting und Caching, falls einstellbar
+
 ### 9. Verfuegbare Tools (MCP-spezifisch - PFLICHT!)
 - IMMER als Tabelle: Tool | Beschreibung | Parameter
 
@@ -138,21 +139,14 @@ npm install && npm run build
   - Tools reagieren nicht / Timeout
   - Berechtigungsfehler
 
-### 12. Technische Details
-- Server-Verzeichnisstruktur
-- MCP-Protokoll-Info (Transport: stdio, Version: 1.0)
-- Architektur-Diagramm (Mermaid PFLICHT)
-- Security Features
-- Rate Limiting / Caching
-
-### 13. FAQ
+### 12. FAQ
 - "Was ist MCP?" IMMER als erste Frage
 - Kompatibilitaet mit anderen Clients
 - Node.js Version
 
-### 14. Lizenz (MIT)
+### 13. Lizenz (MIT)
 
-### 15. Support
+### 14. Support
 
 ## Mermaid-Diagramm-Vorlage
 

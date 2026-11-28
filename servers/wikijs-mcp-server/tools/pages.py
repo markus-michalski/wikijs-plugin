@@ -189,8 +189,14 @@ def create_page(
 
 
 def get_page(
-    client: WikiJsClient, *, page_id: str | None = None, path: str | None = None, locale: str = "en"
+    client: WikiJsClient,
+    *,
+    page_id: str | None = None,
+    path: str | None = None,
+    locale: str = "en",
+    full: bool = False,
 ) -> dict[str, Any]:
+    """`full` returns untruncated content; it needs `path`."""
     locale = validate_locale(locale)
     if page_id is not None:
         page_id = validate_page_id(page_id)
@@ -199,7 +205,12 @@ def get_page(
     if page_id is None and path is None:
         raise ValueError('Either "id" or "path" must be provided')
 
-    page = client.get_page_by_id(page_id) if page_id is not None else client.get_page_by_path(path, locale)  # type: ignore[arg-type]
+    if full:
+        if page_id is not None or path is None:
+            raise ValueError('"full" needs "path"')
+        page = client.get_page_by_path(path, locale, full=True)
+    else:
+        page = client.get_page_by_id(page_id) if page_id is not None else client.get_page_by_path(path, locale)  # type: ignore[arg-type]
     if not page:
         suffix = f" at path: {path}" if path else f" with ID: {page_id}"
         raise ValueError(f"Page not found{suffix}")
@@ -466,7 +477,10 @@ def mark_verified(
 
 
 def get_verified_refs(*, path: str | None = None, locale: str | None = None) -> dict[str, Any]:
-    """Read-only: newest verified ref per page and locale (all pages when path is omitted)."""
+    """Read-only: newest verified ref per page and locale (all pages when path is omitted).
+
+    Pages with a doc-check finding newer than their verification are omitted.
+    """
     if path is not None:
         path = _normalize_verification_path(path)
     if locale is not None:

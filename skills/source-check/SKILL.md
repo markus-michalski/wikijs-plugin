@@ -100,7 +100,8 @@ und blockiert nichts, es zeigt Lücken.
 1. **Inventar bauen**, durch einen **Explore**-Subagent, aus dem Code und nicht aus der README (die
    README ist hier selbst nur eine Behauptung). **Grenzregel**: Gezählt wird nur, was das Projekt
    selbst definiert (kein Framework-, Vendor- oder Bundle-Standard) und was ein Anwender oder
-   Integrator konfiguriert, aufruft oder erweitert. Allgemeine Kategorien und die Orte, an denen sie
+   Integrator einstellt, aufruft oder bewusst anpasst. Nie gezählt werden interne Services und
+   Schnittstellen, Klassendetails, Sprachschlüssel und Logmeldungen. Allgemeine Kategorien und die Orte, an denen sie
    liegen. Der Subagent liest Configuration-Klassen vollständig statt in Ausschnitten, weil Standardwerte
    nur dort stehen:
    - Console-Commands und CLI-Einstiegspunkte, die das Projekt ausliefert: Command-Klassen,
@@ -112,8 +113,10 @@ und blockiert nichts, es zeigt Lücken.
      Framework-Standards)
    - Erweiterungspunkte für Dritte: Events und Service-Tags, die das Projekt auslöst oder einsammelt.
      Interne Listener zählen nicht.
-   - Twig-Funktionen und Hooks; Templates nur, wenn sie ausdrücklich zum Überschreiben gedacht sind
-   - Entities und Tabellen; Migrationen nur als eine Sammelzeile „DB-Schema“ mit Anzahl
+   - Twig-Funktionen und Hooks; Templates und ihre Variablen nur, wenn sie ausdrücklich zum
+     Überschreiben gedacht sind
+   - Entities nur, wenn sie ausdrücklich zum Anpassen durch Anwender gedacht sind (etwa als
+     überschreibbare Resource). Tabellen, Schema und Migrationen zählen nicht
 
    Zusätzlich je Projekttyp:
 
@@ -137,7 +140,8 @@ und blockiert nichts, es zeigt Lücken.
    Seite ergänzt wird oder der Punkt bewusst intern bleibt; veröffentlicht und markiert wird in beiden
    Fällen, denn der Verified Ref beglaubigt die Behauptungen auf der Seite, nicht ihre Vollständigkeit
    (Schritt 6). Interna (Hilfsklassen, private Services, reine Implementierungsdetails) gehören nicht
-   auf eine Seite und zählen nicht. Die Entscheidung „bewusst intern“ gilt für diesen Lauf, der Skill
+   auf eine Seite und zählen nicht. Behauptet eine Seite etwas Falsches über Interna, wird die
+   Aussage gestrichen statt vervollständigt. Die Entscheidung „bewusst intern“ gilt für diesen Lauf, der Skill
    speichert sie nicht: Beim nächsten vollständigen Lauf erscheinen dieselben Punkte erneut, im
    Diff-Modus nur, wenn sie im Delta liegen. Eine Ignore-Liste je Projekt ist eine bekannte offene
    Einschränkung.
@@ -239,6 +243,72 @@ Ausgabe am Ende: Gesamtzahl der Seiten pro Locale, aufgeteilt in
 Fundstellen pro Seite. Die Summe muss zur Gesamtzahl passen. Für undokumentierte Punkte pro Projekt
 gibt es keinen Seiten-Eimer, denn ein undokumentierter Punkt steht auf keiner Seite: Sie erscheinen
 als Zähler samt Liste je Projekt, außerhalb der Summe.
+
+#### Unbeaufsichtigter Prüflauf
+
+Für viele Projekte auf einmal gibt es das Kommando `bin/doc-check` im Plugin. Im Terminal liegt es
+bei einer Installation aus dem Marketplace unter
+`~/.claude/plugins/marketplaces/wikijs-plugin/bin/doc-check` (Windows: `doc-check.cmd`):
+
+```bash
+bin/doc-check plan                          # was ist zu prüfen? Ohne Tokens
+bin/doc-check run --project <sourceRepo>    # ein Projekt prüfen (mehrfach angebbar)
+bin/doc-check run --all                     # alle offenen Projekte
+```
+
+Ein Lauf dauert Minuten bis Stunden. Wer ihn aus Claude Code startet, tut das im Hintergrund
+(`run_in_background`), sonst bricht ihn das Zeitlimit des Bash-Tools ab.
+
+**Voraussetzungen:** `git`, die lokalen Checkouts der Projekte und ein aktuelles Claude Code
+(erprobt mit 2.1.332; fehlt eine benötigte Option, bricht `run` vor der ersten Prüfung ab). Unter
+Windows die native Claude-Code-Installation. Die Checkouts liegen standardmäßig unter `~/projekte`;
+ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` in
+`~/.wikijs-plugin/.env`.
+
+**Was geprüft wird**
+
+- Jede Seite, die nie verifiziert wurde, seit der Verifikation geändert wurde, deren Code sich
+  seither geändert hat oder zu der es seither eine neue Fundstelle gibt.
+- Geprüft wird gegen das letzte Release, und gegen den Standard-Branch, wenn Seiten bereits Neueres
+  beschreiben. Enthält keiner von beiden alle Stände der Seiten (etwa nach einem Squash-Merge), wird
+  gegen den ausgecheckten Stand geprüft, aber nichts als verifiziert gespeichert.
+- Nicht geprüft werden Seiten ohne Verlaufseintrag, Projekte ohne Checkout und Seiten, die aus
+  mehreren Repositories stammen. `plan` und `summary.md` nennen sie. Wurde irrtümlich ein falsches
+  Repository vermerkt, genügt es, die Seite mit dem richtigen als verifiziert zu markieren.
+
+**Wie geprüft wird**
+
+- Zwei unabhängige `claude -p`-Läufe prüfen jede Seite vollständig (Schritt 1 und 1a), ein dritter
+  beurteilt ihre Fundstellen. Standard ist das Modell `fable` mit Aufwand `max`, änderbar über
+  `--model`, `--effort` und `--timeout` (Sekunden je Aufruf). Der Bericht nennt die genutzten Modelle.
+- Die Läufe dürfen nur lesen: einen frischen Klon des Projekts und die Seiten als Dateien. Verwendet
+  wird das angemeldete Claude-Konto; API-Schlüssel, andere `ANTHROPIC_*`-Einstellungen und der
+  Wiki-Token werden ihnen nicht weitergegeben.
+- Als verifiziert gilt eine Seite nur, wenn beide Läufe sie ohne Fundstelle bestehen, auch aus den
+  übrigen Prüfungen des Projekts keine Fundstelle zu ihr vorliegt und sie sich während der Prüfung
+  nicht geändert hat.
+- Findet ein Lauf eine nicht widerlegte Abweichung auf einer Seite mit Verified Ref, verliert sie
+  diesen Status: `wikijs_get_verified_refs` liefert sie nicht mehr, und der nächste `plan` führt sie
+  als offen.
+- Wird eine Seite nach einer Fundstelle erneut verifiziert (`wikijs_mark_verified`), gilt die
+  Fundstelle als erledigt und wirkt in späteren Läufen nicht mehr.
+
+**Ergebnis und Fortsetzung**
+
+- Der Lauf ändert keine Seite. Je Lauf entsteht unter `~/.wikijs-plugin/reports/` ein Ordner mit
+  einem Bericht je Projekt, den Rohantworten und `summary.md`. Korrigiert wird über den normalen
+  `docs-wiki`-Update-Ablauf.
+- Erhaltene Antworten merkt sich `reports/state.json`. Ein neuer Start prüft nur, was noch keine
+  Antwort hat (auch Seiten, für die ein Lauf kein Urteil geliefert hat); offene Seiten werden erst
+  wieder geprüft, wenn sich Seite, Code, Prüfregeln, Modell oder Aufwand ändern. Fundstellen
+  gelten genauso lange: für den Text der Seite, über den sie gemacht wurden, und nur bei gleichem
+  Code, gleichen Prüfregeln, Modell und Aufwand. `--recheck` verwirft alles und prüft neu.
+- Wird gegen einen Stand geprüft, der nichts als verifiziert speichern darf, entzieht der Lauf auch
+  keine Verifizierung; die Fundstellen stehen nur im Bericht.
+- Scheitert ein Projekt, geht es mit dem nächsten weiter und der Lauf endet mit Fehlercode. Nach
+  drei Fehlschlägen in Folge (zum Beispiel am Nutzungslimit) hört er auf.
+- Wer `~/.wikijs-plugin` selbst auf andere Rechner synchronisiert: Die Läufe starten ohne Hooks.
+  Neue Einträge werden erst bei der nächsten eigenen Synchronisation übertragen.
 
 ### 5. Neue Seiten
 

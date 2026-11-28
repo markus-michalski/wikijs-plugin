@@ -100,13 +100,11 @@ def test_inventory_is_limited_to_what_the_project_itself_defines_for_users():
     inventory = _inventory()
     assert "was das Projekt selbst definiert" in inventory
     assert "Framework" in inventory
-    assert "konfiguriert, aufruft oder erweitert" in inventory
+    assert "einstellt, aufruft oder bewusst anpasst" in inventory
 
 
-def test_migrations_are_not_listed_one_by_one():
-    inventory = _inventory()
-    assert "DB-Schema" in inventory
-    assert "Sammelzeile" in inventory
+def test_database_internals_are_not_inventory():
+    assert "Tabellen, Schema und Migrationen zählen nicht" in _inventory()
 
 
 def test_dev_and_release_tooling_is_not_user_facing():

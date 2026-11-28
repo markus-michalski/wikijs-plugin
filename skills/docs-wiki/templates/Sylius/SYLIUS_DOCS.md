@@ -48,7 +48,7 @@ ohne Link erscheinen, wenn sie fuer Leser relevant ist:
 ![License](https://img.shields.io/badge/license-{LIZENZ}-blue.svg)
 ```
 
-Bei privaten Repos entfallen auch alle anderen Links nach GitHub: Abschnitt 21 "Support" nennt nur
+Bei privaten Repos entfallen auch alle anderen Links nach GitHub: Abschnitt 20 "Support" nennt nur
 die Support-Mail (keine GitHub Issues).
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -59,14 +59,13 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `sylius/{projekt}` | 1, 3, 4, 5, 20, 21 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `sylius/{projekt}` | 1, 3, 4, 5, 19, 20 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 6, 7, 14, Migrationen/Deinstallation |
 | Konfiguration | `.../configuration` | 8, 9, 13 |
 | Storefront | `.../storefront` | 10 |
 | Shop API | `.../shop-api` | 11 (PFLICHT-Seite, Dual-Mode) |
-| Erweiterbarkeit | `.../extending` | 12, 17 |
-| Fehlerbehebung | `.../troubleshooting` | 15, 18, 19 |
-| Technik | `.../technical` | 16 |
+| Erweiterbarkeit | `.../extending` | 12, 16 |
+| Fehlerbehebung | `.../troubleshooting` | 15, 17, 18 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -206,29 +205,26 @@ Nach dem `composer require` (beide Tabs, IMMER in dieser Reihenfolge):
 ### 15. Fehlerbehebung
 - Mindestens 3 Probleme mit Symptoms -> Check -> Solution Pattern
 
-### 16. Technische Details
-- Architektur-/Flow-Diagramm (Mermaid PFLICHT)
-- Plugin-Struktur als Code-Block (src/-Unterordner, config/, Resources/)
-- Entity-/Migrations-Uebersicht falls eigene Tabellen (ER-Diagramm bei >2 Entities sinnvoll)
-
-### 17. Backward Compatibility
+### 16. Backward Compatibility
 - Sylius-Plugin-spezifisch: falls das Plugin eine explizite Semver-/BC-Zusage dokumentiert
   (Interfaces, Value-Objects, Service-IDs, Twig-Funktions-/Hook-Namen, Routen-Namen,
   Target-/Config-Codes), diese Zusage 1:1 uebernehmen statt neu zu formulieren - sie ist die
   vertragliche Grundlage fuer Integratoren
+- Interfaces und Service-IDs aus einer solchen Zusage sind ausdruecklich fuer Integratoren
+  freigegeben, also vorgesehene Erweiterungspunkte und keine Interna
 - Nur aufnehmen, wenn das Plugin das tatsaechlich dokumentiert; sonst Abschnitt weglassen
 
-### 18. Bekannte Einschraenkungen
+### 17. Bekannte Einschraenkungen
 - Nur aufnehmen, wenn das Plugin selbst Grenzen dokumentiert (README-Abschnitt "Limitations" o.ae.)
 - Ehrlich uebernehmen, nicht abschwaechen - das ist fuer Integratoren relevanter als ein weiteres
   Feature
 
-### 19. FAQ
+### 18. FAQ
 - Gruppiert: Allgemein, Konfiguration, Kompatibilitaet
 
-### 20. Lizenz
+### 19. Lizenz
 
-### 21. Support
+### 20. Support
 - E-Mail: support@markus-michalski.net
 - GitHub Issues nur bei oeffentlichem Repo
 
@@ -279,18 +275,15 @@ graph LR
 ::
 ````
 
-Bei eigenen Entities zusaetzlich ein ER-Diagramm, falls mehr als zwei Tabellen beteiligt sind.
-
 ## Agent-Einsatz fuer Sylius
 
 1. **docs-architect** (IMMER) - composer.json, `src/Entity/`, `src/Command/`, `config/` (grids,
    routes, twig_hooks), README analysieren
-2. **mermaid-expert** (IMMER) - Enforcement-/Entscheidungs-Flow, Dual-Mode-Diagramm, ggf.
-   ER-Diagramm bei mehreren Entities
+2. **mermaid-expert** (IMMER) - Enforcement-/Entscheidungs-Flow, Dual-Mode-Diagramm
 3. **tutorial-engineer** (bei Neue Doku / Qualitaets-Upgrade) - Installation als Tabs
    (Packeton/Packagist), je ein Praxisbeispiel Storefront UND Shop API (Dual-Mode nie nur einseitig
    zeigen)
 4. **api-documenter** (immer, wenn das Plugin Shop-API-Endpunkte hat - bei MM-Sylius-Plugins der
    Regelfall) - Endpunkt-Tabelle, Request/Response-Beispiele, Fehlerformat
-5. **reference-builder** (bei Settings/Migrationen/Commands) - Settings-Tabelle,
-   Konsolen-Befehle, Migrations-/Entity-Liste, Extension-Point-Interfaces
+5. **reference-builder** (bei Settings/Commands) - Settings-Tabelle, Konsolen-Befehle,
+   vorgesehene Erweiterungspunkte

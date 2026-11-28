@@ -547,6 +547,9 @@ def wikijs_get_verified_refs(
     Pages that were never marked verified do not appear, including pages that
     only have a written-at sourceRef from create/update. Omit path to list every
     verified page (used by the baseline run to find what is still unchecked).
+    A page also drops out when doc-check found a deviation after its newest
+    verification (history summary "doc-check: finding after verification"): it
+    needs a full source-check, not a diff from the old ref.
 
     Compare "page_updated_at" with the page's live updatedAt (wikijs_get_page or
     wikijs_list_pages): a difference means the page changed after it was checked,

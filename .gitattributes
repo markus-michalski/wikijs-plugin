@@ -1,2 +1,4 @@
 bin/run-server text eol=lf
 bin/run-server.cmd text eol=crlf
+bin/doc-check text eol=lf
+bin/doc-check.cmd text eol=crlf

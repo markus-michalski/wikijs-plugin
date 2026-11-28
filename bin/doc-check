@@ -1,0 +1,4 @@
+#!/bin/sh
+# Unattended source check of wiki pages: doc-check plan | run --project NAME | run --all
+here=$(dirname "$0")
+exec "$here/run-server" "$here/../servers/wikijs-mcp-server/doc_check.py" "$@"

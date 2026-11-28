@@ -29,9 +29,8 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 | Agents | `.../agents` | 5 (PFLICHT-Seite) |
 | Workflow | `.../workflow` | 6, 7, 9 |
 | Konfiguration | `.../configuration` | 8, 10 |
-| Erweiterbarkeit | `.../extending` | 14 |
-| Fehlerbehebung | `.../troubleshooting` | 11, 13 |
-| Technik | `.../technical` | 12 |
+| Erweiterbarkeit | `.../extending` | 13 |
+| Fehlerbehebung | `.../troubleshooting` | 11, 12 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -118,14 +117,9 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 - Agent nicht verfuegbar
 - MCP nicht erreichbar
 
-### 12. Technische Details
-- Skill-Verzeichnisstruktur
-- Workflow-Diagramm (Mermaid PFLICHT)
-- Abhaengigkeiten zu anderen Skills/Agents
+### 12. FAQ
 
-### 13. FAQ
-
-### 14. Erweiterbarkeit
+### 13. Erweiterbarkeit
 - Wie neue Typen/Templates hinzugefuegt werden
 - Namenskonventionen
 

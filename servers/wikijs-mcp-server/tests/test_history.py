@@ -2,7 +2,18 @@
 from __future__ import annotations
 
 import pytest
-from tools.history import get_page_history, get_verified_refs, log_page_change, mark_verified
+from tools.history import (
+    current_sources,
+    flag_finding,
+    flagged_pages,
+    get_page_history,
+    get_verified_refs,
+    latest_id,
+    latest_sources,
+    log_page_change,
+    mark_verified,
+    newest_verified_ids,
+)
 
 UPDATED_AT = "2026-10-01T10:00:00.000Z"
 
@@ -157,3 +168,79 @@ class TestGetVerifiedRefs:
         _mark(page_path="a", locale="de", source_repo="r", source_ref="1")
         _mark(page_path="a", locale="en", source_repo="r", source_ref="2")
         assert [r["locale"] for r in get_verified_refs(page_path="a", locale="en")] == ["en"]
+
+
+def _written(repo: str, ref: str = "r") -> None:
+    log_page_change(page_path="p", locale="de", source_repo=repo, source_ref=ref)
+
+
+def _verified(ref: str = "r") -> None:
+    mark_verified(page_path="p", locale="de", source_repo="repo", source_ref=ref, page_updated_at="t")
+
+
+def _finding() -> None:
+    flag_finding(page_path="p", locale="de", source_repo="repo", source_ref="r", page_updated_at="t")
+
+
+class TestSources:
+    def test_the_newest_entry_naming_a_repository_wins(self):
+        _written("old", ref="1")
+        _written("new", ref="2")
+        _written("", ref="3")
+
+        row = latest_sources()[("p", "de")]
+
+        assert (row["source_repo"], row["source_ref"]) == ("new", "2")
+
+    def test_all_repositories_of_a_page_are_listed_per_locale(self):
+        for repo in ("a", "b", "a", ""):
+            _written(repo)
+
+        assert current_sources() == {("p", "de"): {"a", "b"}}
+
+    def test_a_verification_settles_the_repositories_named_before_it(self):
+        _written("mistake")
+        _verified()
+        _written("later")
+
+        assert current_sources() == {("p", "de"): {"repo", "later"}}
+
+    def test_points_in_time_can_be_compared_with_verifications(self):
+        assert latest_id() == 0
+        _written("repo")
+        before = latest_id()
+        _verified()
+        _finding()
+
+        assert before < newest_verified_ids()[("p", "de")] < latest_id()
+
+
+class TestFindings:
+    def test_a_finding_withdraws_the_verified_ref(self):
+        _verified()
+        _finding()
+
+        assert get_verified_refs() == []
+        assert get_verified_refs(page_path="p", locale="de") == []
+        assert flagged_pages() == {("p", "de")}
+
+    def test_a_new_verification_clears_the_finding(self):
+        _verified("1")
+        _finding()
+        _verified("2")
+
+        assert [row["source_ref"] for row in get_verified_refs()] == ["2"]
+        assert flagged_pages() == set()
+
+    def test_a_finding_is_not_a_ref_the_page_was_written_at(self):
+        _written("repo", ref="written")
+        _finding()
+
+        assert latest_sources()[("p", "de")]["source_ref"] == "written"
+
+    def test_ordinary_writes_neither_flag_nor_withdraw(self):
+        _verified()
+        _written("repo")
+
+        assert len(get_verified_refs()) == 1
+        assert flagged_pages() == set()
