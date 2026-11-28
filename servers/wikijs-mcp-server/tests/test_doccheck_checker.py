@@ -482,6 +482,29 @@ def test_a_batch_with_an_outdated_first_answer_is_asked_from_the_start(tmp_path,
     assert result.marked == [("plugin/a", "en")]
 
 
+def test_a_verification_of_any_page_of_a_batch_outdates_it(tmp_path):
+    world = World(tmp_path, names=("a", "b"))
+    older = changed_release(world)
+    answers = [says("fail", file_of("a"), file_of("b")), claude_run.ClaudeFailed("limit")]
+
+    def first_run(prompt, schema, cwd):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    world.check(first_run)
+    verify_at("b", older)
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert len(second.calls) == 2, "the whole batch is asked from the start"
+    assert "b" in [row["page_path"].removeprefix("plugin/") for row in history.get_verified_refs()]
+    newest = {row["page_path"]: row["source_ref"] for row in history.get_verified_refs()}
+    assert newest["plugin/b"] != older, "checked again against the new release"
+
+
 def test_a_verdict_older_than_a_verification_no_longer_counts(tmp_path):
     world = World(tmp_path, names=("a",))
     older = changed_release(world)

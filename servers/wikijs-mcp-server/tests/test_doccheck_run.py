@@ -131,6 +131,17 @@ def test_a_failed_call_says_why(tmp_path, outcome, reason):
         )
 
 
+def test_the_reason_is_claudes_message_not_the_raw_output(tmp_path):
+    """A real failure answer carries its message far behind other fields, next to noise on stderr."""
+    stdout = json.dumps({"is_error": True, "padding": "x" * 900, "result": "usage limit reached"})
+    outcome = completed(stdout, 1, "unrelated warning on stderr")
+
+    with pytest.raises(claude_run.ClaudeFailed, match="usage limit reached"):
+        claude_run.ask(
+            "p", {}, tmp_path, claude_run.Settings(), run=lambda command, **options: outcome, executable="claude"
+        )
+
+
 def test_an_answer_without_model_usage_names_no_model(tmp_path):
     result = claude_run.ask(
         "p", {}, tmp_path, claude_run.Settings(), run=lambda command, **o: completed(answer({})), executable="claude"
