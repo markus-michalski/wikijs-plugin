@@ -21,13 +21,12 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `bash-scripts/{tool}` | 1, 3, 4, 5, 14 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `bash-scripts/{tool}` | 1, 3, 4, 5, 13 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 6 |
 | Verwendung | `.../usage` | 7, 9 |
 | Optionen | `.../options` | 8 (PFLICHT bei CLI-Scripts) |
 | Konfiguration | `.../configuration` | 10 |
-| Fehlerbehebung | `.../troubleshooting` | 11, 13 |
-| Technik | `.../technical` | 12 |
+| Fehlerbehebung | `.../troubleshooting` | 11, 12 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -84,6 +83,16 @@ git clone https://github.com/markus-michalski/{repo}.git
 | `--output` | `-o` | Ausgabedatei | stdout |
 ```
 
+- Exit Codes als Tabelle:
+
+```markdown
+| Exit Code | Bedeutung |
+|-----------|-----------|
+| 0 | Erfolgreich |
+| 1 | Allgemeiner Fehler |
+| 2 | Fehlende Abhaengigkeit |
+```
+
 ### 9. Beispiele (mindestens 3)
 
 ```markdown
@@ -122,23 +131,9 @@ git clone https://github.com/markus-michalski/{repo}.git
 > ```
 {.is-warning}
 
-### 12. Technische Details
-- Script-Struktur (Funktionen)
-- Execution-Flow-Diagramm (Mermaid PFLICHT)
-- Abhaengigkeiten
-- Exit Codes als Tabelle
+### 12. FAQ
 
-```markdown
-| Exit Code | Bedeutung |
-|-----------|-----------|
-| 0 | Erfolgreich |
-| 1 | Allgemeiner Fehler |
-| 2 | Fehlende Abhaengigkeit |
-```
-
-### 13. FAQ
-
-### 14. Lizenz
+### 13. Lizenz
 
 ## Mermaid-Diagramm-Vorlage
 
@@ -163,7 +158,7 @@ graph TD
 
 ## Agent-Einsatz fuer Bash/Shell
 
-1. **docs-architect** → Script-Datei analysieren, Funktionen dokumentieren
+1. **docs-architect** → Script-Datei analysieren (Optionen, Verhalten, Exit Codes)
 2. **mermaid-expert** → Execution-Flow-Diagramm
 3. **tutorial-engineer** → Verwendungsbeispiele als Tabs
 4. **reference-builder** → Options-Tabelle, Exit Codes, Environment Variables

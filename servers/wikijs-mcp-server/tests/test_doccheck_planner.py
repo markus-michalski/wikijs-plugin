@@ -6,9 +6,7 @@ import pytest
 from doccheck import planner, projects
 from tools import history
 
-from tests.doccheck_helpers import FakeWiki, commit, git, make_repo
-
-STAMP = "2026-01-01T00:00:00Z"
+from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
 
 
 @pytest.fixture
@@ -21,7 +19,7 @@ def verified(path: str, ref: str, repo: str = "plugin", locale: str = "de", stam
 
 
 def plan_for(wiki: FakeWiki, root, **options):
-    return planner.build_plan(planner.list_all_pages(wiki), root, fetch=False, **options)
+    return planner.build_plan(planner.list_all_pages(wiki), root, client=wiki, fetch=False, **options)
 
 
 def only_page(plan):
@@ -179,6 +177,171 @@ def test_only_limits_the_plan_to_the_named_projects(root):
     plan = plan_for(FakeWiki({("a/hub", "de"): "x", ("b/hub", "de"): "y"}), root, only=["b"])
 
     assert [p.repo for p in plan.projects] == ["b"]
+
+
+def test_a_page_fed_by_several_checkouts_is_not_judged_against_one(root):
+    for name in ("one", "two"):
+        repo = make_repo(root, name)
+        verified("overview", git(repo, "rev-parse", "HEAD"), repo=name)
+
+    plan = plan_for(FakeWiki({("overview", "de"): "x", ("overview", "en"): "y"}), root)
+
+    (project,) = plan.projects
+    assert {p.state for p in project.pages} == {"blocked"}
+    assert "several source repositories: one, two" in project.pages[0].reason
+
+
+def test_the_newest_entry_decides_the_repository(root):
+    """A renamed project: only the new name has a checkout."""
+    repo = make_repo(root, "new-name")
+    verified("plugin/hub", "abc", repo="old-name")
+    history.log_page_change(
+        page_path="plugin/hub", locale="de", source_repo="new-name", source_ref=git(repo, "rev-parse", "HEAD")
+    )
+
+    (project,) = plan_for(FakeWiki({("plugin/hub", "de"): "x"}), root).projects
+
+    assert (project.repo, project.pages[0].state) == ("new-name", "check")
+
+
+def test_current_is_decided_by_the_page_itself_not_the_search_index(root):
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+    wiki.touch("plugin/hub", "de", "2026-02-02T00:00:00Z")
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert (project.pages[0].state, project.pages[0].reason) == ("check", "page changed since verification")
+
+
+def test_a_verified_page_that_cannot_be_read_is_blocked(root):
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+    wiki.pages.clear()
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert project.pages[0].state == "blocked"
+    assert "not readable" in project.pages[0].reason
+
+
+def test_a_repeated_listing_entry_does_not_hide_a_missing_page():
+    class Shifting(FakeWiki):
+        def list_pages(self, locale=None, limit=100, offset=0):
+            return {"pages": [self._page(("a", "de"))] * 2, "total": 2}
+
+    with pytest.raises(RuntimeError, match="incomplete: 1 of 2"):
+        planner.list_all_pages(Shifting({("a", "de"): "x", ("b", "de"): "y"}))
+
+
+def test_release_tags_are_compared_as_versions(root):
+    repo = make_repo(root, "plugin")
+    git(repo, "tag", "v1.0.0")
+    newest = commit(repo, "src/app.txt", "two")
+    git(repo, "tag", "2.0.0")
+
+    assert projects.select_target(repo, []).sha == newest
+
+
+def side_commit(repo) -> str:
+    """A commit that neither the release nor main contains, as after a squash merge."""
+    git(repo, "checkout", "-q", "-b", "side")
+    sha = commit(repo, "src/side.txt", "s")
+    git(repo, "checkout", "-q", "main")
+    return sha
+
+
+def test_commits_outside_release_and_branch_forbid_marking(root):
+    repo = make_repo(root, "plugin")
+    git(repo, "tag", "v1.0.0")
+
+    target = projects.select_target(repo, [side_commit(repo)])
+
+    assert (target.name, target.markable) == ("HEAD", False)
+    assert "not recorded as verified" in target.note
+
+
+def test_a_feature_branch_checkout_is_never_a_markable_target(root):
+    repo = make_repo(root, "plugin")
+    git(repo, "tag", "v1.0.0")
+    git(repo, "checkout", "-q", "-b", "feature")
+    newer = commit(repo, "src/app.txt", "unfinished")
+
+    target = projects.select_target(repo, [newer])
+
+    assert (target.sha, target.markable) == (newer, False)
+
+
+def test_a_stale_detached_checkout_is_never_a_markable_target(root):
+    repo = make_repo(root, "plugin")
+    old = git(repo, "rev-parse", "HEAD")
+    commit(repo, "src/app.txt", "two")
+    git(repo, "tag", "v1.0.0")
+    side = side_commit(repo)
+    git(repo, "checkout", "-q", "--detach", old)
+
+    target = projects.select_target(repo, [side])
+
+    assert target.markable is False
+
+
+def clone_of(root, tmp_path):
+    origin = make_repo(tmp_path / "origin", "plugin")
+    root.mkdir()
+    git(root, "clone", "-q", str(origin), "plugin")
+    return origin, root / "plugin"
+
+
+def test_the_remote_default_branch_holds_newer_pages(root, tmp_path):
+    origin, repo = clone_of(root, tmp_path)
+    git(repo, "tag", "v1.0.0")
+    newer = commit(origin, "src/app.txt", "two")
+    assert projects.fetch(repo) == ""
+
+    target = projects.select_target(repo, [newer])
+
+    assert (target.name, target.sha, target.markable) == ("origin/main", newer, True)
+
+
+def test_fetch_brings_new_releases(root, tmp_path):
+    origin, repo = clone_of(root, tmp_path)
+    released = commit(origin, "src/app.txt", "two")
+    git(origin, "tag", "v2.0.0")
+
+    assert projects.fetch(repo) == ""
+    assert projects.resolve_commit(repo, "v2.0.0") == released
+
+
+def test_a_failed_fetch_leaves_a_note(root):
+    repo = make_repo(root, "plugin")
+    git(repo, "remote", "add", "origin", str(root / "does-not-exist"))
+
+    assert "fetch failed" in projects.fetch(repo)
+
+
+def test_git_never_waits_for_input_and_reads_utf8(root, tmp_path, monkeypatch):
+    origin, repo = clone_of(root, tmp_path)
+    seen = []
+    real = projects.subprocess.run
+
+    def run(command, **options):
+        seen.append((command, options))
+        return real(command, **options)
+
+    monkeypatch.setattr(projects.subprocess, "run", run)
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    projects.fetch(repo)
+    projects.clone_at(repo, projects.resolve_commit(repo, "HEAD"), tmp_path / "clone")
+
+    for command, options in seen:
+        assert options["env"]["GIT_TERMINAL_PROMPT"] == "0", command
+        assert (options["encoding"], options["errors"]) == ("utf-8", "replace"), command
+    (fetching,) = [options for command, options in seen if "fetch" in command]
+    assert fetching["env"]["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
 
 
 def test_the_listing_is_read_completely():

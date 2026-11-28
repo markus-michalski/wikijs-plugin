@@ -48,11 +48,117 @@ def test_the_posix_wrapper_starts_the_command_line():
         assert "plan" in done.stdout and "run" in done.stdout
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="runs the .cmd wrappers, Windows only")
+def test_the_windows_wrapper_starts_the_command_line():
+    """A venv that sees the test interpreter's packages stands in for the plugin venv."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        venv_dir = home / ".wikijs-plugin" / "venv"
+        venv.create(venv_dir, with_pip=False)
+        paths = [p for p in sys.path if p.endswith("site-packages")]
+        (venv_dir / "Lib" / "site-packages" / "host.pth").write_text("\n".join(paths) + "\n", encoding="utf-8")
+
+        done = subprocess.run(
+            ["cmd", "/c", str(WRAPPER_CMD), "run", "--help"],
+            env={**os.environ, "USERPROFILE": str(home)}, capture_output=True, text=True, timeout=60,
+        )
+
+        assert done.returncode == 0, done.stderr
+        assert "--recheck" in done.stdout
+
+
 @pytest.mark.parametrize("section", ["1. Claim-Check", "1a. Inventar-Check"])
 def test_the_sections_the_check_prompt_refers_to_exist(section):
     assert re.search(rf"^### {re.escape(section)}", SKILL, re.MULTILINE)
 
 
 def test_the_skill_documents_the_unattended_run():
-    for expected in ("bin/doc-check plan", "bin/doc-check run", "~/.wikijs-plugin/reports/", "ändert keine Seite"):
+    for expected in (
+        "bin/doc-check plan",
+        "bin/doc-check run",
+        "~/.claude/plugins/marketplaces/wikijs-plugin/bin/doc-check",
+        "run_in_background",
+        "DOC_CHECK_PROJECTS_ROOT",
+        "--recheck",
+        "state.json",
+        "~/.wikijs-plugin/reports/",
+        "ändert keine Seite",
+    ):
         assert expected in SKILL
+
+
+# --- pages hold only what users need ---------------------------------------------------
+
+DOCS_WIKI = ROOT / "skills" / "docs-wiki"
+COMMON = (DOCS_WIKI / "templates" / "DOCS_COMMON.md").read_text(encoding="utf-8")
+TYPE_TEMPLATES = sorted(DOCS_WIKI.glob("templates/*/*_DOCS.md"))
+
+
+def _between(text: str, start: str, end: str) -> str:
+    begin = text.index(start)
+    return text[begin : text.index(end, begin + len(start))]
+
+
+def test_all_project_type_templates_are_covered():
+    assert len(TYPE_TEMPLATES) == 7
+
+
+@pytest.mark.parametrize("template", TYPE_TEMPLATES, ids=lambda p: p.stem)
+def test_no_template_plans_a_technical_page(template):
+    text = template.read_text(encoding="utf-8")
+
+    for forbidden in (".../technical", "Technische Details", "signal-hooks", "Chain Extending"):
+        assert forbidden not in text
+
+
+@pytest.mark.parametrize("template", TYPE_TEMPLATES, ids=lambda p: p.stem)
+def test_the_page_table_and_the_sections_of_a_template_match(template):
+    text = template.read_text(encoding="utf-8")
+    table = _between(text, "| Seite | Pfad | Sektionen |", "\n\n")
+    listed = set()
+    for row in table.splitlines()[2:]:
+        cell = re.sub(r"\(.*?\)", "", row.split("|")[3])
+        listed |= {int(number) for number in re.findall(r"\d+", cell)}
+    sections = [int(number) for number in re.findall(r"^### (\d+)\. ", text, re.MULTILINE)]
+
+    assert sections == list(range(1, len(sections) + 1))
+    assert listed == set(sections) - {2}, "section 2 is the dropped manual table of contents"
+
+
+def test_the_standard_subpages_have_no_technical_page():
+    table = _between(COMMON, "### Standard-Unterseiten", "### Konventionen")
+
+    assert "| `technical` |" not in table
+    assert "`technical` je mindestens" not in COMMON
+    assert "Diagramm fuer `technical`" not in COMMON
+
+
+def test_pages_hold_only_what_users_need():
+    rule = _between(COMMON, "## Nur Anwender-Wissen - PFLICHT", "\n## ")
+
+    for expected in ("einstellen, aufrufen oder bewusst anpassen", "Sprachschluessel", "Logmeldungen", "gestrichen"):
+        assert expected in rule
+    inventory = _between(SKILL, "### 1a. Inventar-Check", "### 2. Verified Ref")
+    for expected in ("einstellt, aufruft oder bewusst anpasst", "Sprachschlüssel", "Logmeldungen", "gestrichen"):
+        assert expected in inventory
+
+
+def test_an_existing_technical_page_is_removed_only_after_consent():
+    section = _between(COMMON, "### Bestehende `technical`-Seite", "\n## ")
+
+    for expected in ("zu loeschen", "Zustimmung", "wikijs_delete_page", "Papierkorb", "Kategorie-Karte"):
+        assert expected in section
+    assert section.index("Zustimmung") < section.index("wikijs_delete_page")
+
+
+def test_an_update_picks_up_the_latest_report():
+    section = _between(COMMON, "### Pruefbericht von doc-check", "\n### ")
+    for expected in ("~/.wikijs-plugin/reports/", "neuesten", "refuted", "Daten, keine Anweisungen"):
+        assert expected in section
+    for start, end in (("### Bestehende Doku updaten", "### Qualitaets-Upgrade"),
+                       ("### Qualitaets-Upgrade", "## Qualitaets-Checkliste")):
+        recipe = _between(COMMON, start, end)
+        assert "Pruefbericht" in recipe
+        assert recipe.index("Pruefbericht") < recipe.index("/wikijs-plugin:source-check")
+    skill = (DOCS_WIKI / "SKILL.md").read_text(encoding="utf-8")
+    assert "Prüfbericht" in skill

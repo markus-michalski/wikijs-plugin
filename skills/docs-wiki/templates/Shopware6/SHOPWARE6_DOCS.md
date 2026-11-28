@@ -29,12 +29,11 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `shopware6/{projekt}` | 1, 3, 4, 5, 16, 17 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `shopware6/{projekt}` | 1, 3, 4, 5, 15, 16 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 6, 7, 12 |
 | Konfiguration | `.../configuration` | 8, 9, 11 |
 | Storefront | `.../storefront` | 10 |
-| Fehlerbehebung | `.../troubleshooting` | 13, 15 |
-| Technik | `.../technical` | 14 |
+| Fehlerbehebung | `.../troubleshooting` | 13, 14 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -128,19 +127,14 @@ bin/console cache:clear
 ### 13. Fehlerbehebung
 - Mindestens 3 Probleme mit Symptoms → Check → Solution Pattern
 
-### 14. Technische Details
-- Architektur-Diagramm (Mermaid PFLICHT)
-- Plugin-Struktur als Code-Block
-- Subscriber/Event-Listener Uebersicht
-
-### 15. FAQ
+### 14. FAQ
 - Gruppiert: Allgemein, Konfiguration, Kompatibilitaet
 
-### 16. Lizenz
+### 15. Lizenz
 - Open Source: MIT
 - Kommerziell: Einzelinstallations-Lizenz
 
-### 17. Support
+### 16. Support
 - E-Mail: support@markus-michalski.net
 - Oder GitHub Issues (bei Open Source)
 
@@ -153,12 +147,10 @@ Plugin-Lifecycle / Subscriber-Flow:
 ::block-diagram
 ```mermaid
 graph TD
-    A["Shopware Event"] --> B["Plugin Subscriber"]
-    B --> C{"Config Active?"}
-    C -->|No| D["Skip"]
-    C -->|Yes| E["Process Data"]
-    E --> F["Modify Response"]
-    F --> G["Storefront Renders"]
+    A["Shop Action"] --> B{"Config Active?"}
+    B -->|No| C["Default Behaviour"]
+    B -->|Yes| D["Plugin Behaviour"]
+    D --> E["Storefront Renders"]
 ```
 ::
 ````
@@ -169,12 +161,9 @@ Fuer Plugins mit Storefront-Integration:
 ::block-diagram
 ```mermaid
 graph LR
-    A["Page Load"] --> B["Subscriber"]
-    B --> C["Load Config"]
-    C --> D["Add Template Data"]
-    D --> E["Twig Template"]
-    E --> F["Rendered HTML"]
-    F --> G["JavaScript Init"]
+    A["Page Load"] --> B{"Plugin Active?"}
+    B -->|Yes| C["Element Visible"]
+    B -->|No| D["Page Unchanged"]
 ```
 ::
 ````

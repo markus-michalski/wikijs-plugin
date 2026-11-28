@@ -76,12 +76,18 @@ Read THREE files from `{base_directory}/templates/`:
 Based on loaded templates:
 
 **Alle Modi arbeiten mit Hub + Unterseiten** (Regel "Hub + Unterseiten - PFLICHT" in `DOCS_COMMON.md`):
-der Projektpfad ist eine kurze Startseite, Installation/Konfiguration/Fehlerbehebung/Technik und
+der Projektpfad ist eine kurze Startseite, Installation/Konfiguration/Fehlerbehebung und
 typ-spezifische Themen liegen auf Unterseiten, die Kategorie-Karte verlinkt direkt darauf.
 
 1. **Neue Doku:** Codebase analysieren und dabei ein Inventar aus dem Code bauen (Explore-Subagent, Kategorien laut source-check 1a inkl. Projekttyp-Spezifika, siehe `skills/source-check/SKILL.md`) → Seiten-Plan (Hub + Unterseiten) auf Basis des Inventars: Jeder Inventarpunkt wird einer Seite zugeordnet oder als intern markiert → Content für alle Seiten generieren (DE + EN). Das Inventar geht als Daten in den Prompt jedes Doku-Agents, sonst sehen die Agents es nie.
 2. **Update:** Bestehende Seite laden → ist sie eine Einzelseite, zuerst zu Hub + Unterseiten umbauen → Änderungen einarbeiten (DE + EN)
 3. **Qualitäts-Upgrade:** Bestehende Seite laden → Einzelseite umbauen, Lücken identifizieren → Agents gezielt einsetzen (DE + EN)
+
+Auf die Seiten kommt nur, was Anwender einstellen, aufrufen oder bewusst anpassen ("Nur
+Anwender-Wissen" in `DOCS_COMMON.md`). Bei **Update** und **Qualitäts-Upgrade** gilt außerdem:
+den neuesten Prüfbericht von `doc-check` zum Projekt lesen und zutreffende Fundstellen mit beheben
+("Pruefbericht von doc-check"), und eine noch vorhandene `technical`-Seite zum Löschen vorschlagen,
+gelöscht wird nur nach Zustimmung ("Bestehende `technical`-Seite").
 
 Die Modi enden hier mit fertigem Content. Angelegt wird erst in Schritt 6, nach Screenshot-Vorschlägen (5c), Source-Check und Translation-Check.
 

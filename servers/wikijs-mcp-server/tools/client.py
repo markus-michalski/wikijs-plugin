@@ -182,13 +182,16 @@ class WikiJsClient:
         )
         return self._page_from_response(response)
 
-    def get_page_by_path(self, path: str, locale: str = "en") -> dict[str, Any] | None:
+    def get_page_by_path(
+        self, path: str, locale: str = "en", *, full: bool = False
+    ) -> dict[str, Any] | None:
+        """`full` keeps content above CHARACTER_LIMIT, for callers that must see all of it."""
         response = self._send(
             "GET",
             self._pages_path(f"/{path_hash(path)}"),
             params={"path": path, "locale": locale, "withContent": "true"},
         )
-        return self._page_from_response(response)
+        return self._page_from_response(response, full=full)
 
     def search_pages(self, search_query: str, locale: str | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"query": search_query, "limit": _SEARCH_CHUNK}
@@ -355,10 +358,13 @@ class WikiJsClient:
             page["isPublished"] = state == "published"
         return page
 
-    def _page_from_response(self, response: httpx.Response) -> dict[str, Any] | None:
+    def _page_from_response(
+        self, response: httpx.Response, *, full: bool = False
+    ) -> dict[str, Any] | None:
         if response.status_code == 404:
             return None
-        return self._truncate_content(self._normalize(response.json()))
+        page = self._normalize(response.json())
+        return page if full else self._truncate_content(page)
 
     @staticmethod
     def _truncate_content(page: dict[str, Any] | None) -> dict[str, Any] | None:

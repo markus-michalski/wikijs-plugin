@@ -2,7 +2,16 @@
 from __future__ import annotations
 
 import pytest
-from tools.history import get_page_history, get_verified_refs, log_page_change, mark_verified
+from tools.history import (
+    all_sources,
+    flag_finding,
+    flagged_pages,
+    get_page_history,
+    get_verified_refs,
+    latest_sources,
+    log_page_change,
+    mark_verified,
+)
 
 UPDATED_AT = "2026-10-01T10:00:00.000Z"
 
@@ -157,3 +166,57 @@ class TestGetVerifiedRefs:
         _mark(page_path="a", locale="de", source_repo="r", source_ref="1")
         _mark(page_path="a", locale="en", source_repo="r", source_ref="2")
         assert [r["locale"] for r in get_verified_refs(page_path="a", locale="en")] == ["en"]
+
+
+def _written(repo: str, ref: str = "r") -> None:
+    log_page_change(page_path="p", locale="de", source_repo=repo, source_ref=ref)
+
+
+def _verified(ref: str = "r") -> None:
+    mark_verified(page_path="p", locale="de", source_repo="repo", source_ref=ref, page_updated_at="t")
+
+
+def _finding() -> None:
+    flag_finding(page_path="p", locale="de", source_repo="repo", source_ref="r", page_updated_at="t")
+
+
+class TestSources:
+    def test_the_newest_entry_naming_a_repository_wins(self):
+        _written("old", ref="1")
+        _written("new", ref="2")
+        _written("", ref="3")
+
+        row = latest_sources()[("p", "de")]
+
+        assert (row["source_repo"], row["source_ref"]) == ("new", "2")
+
+    def test_all_repositories_of_a_page_are_listed_per_locale(self):
+        for repo in ("a", "b", "a", ""):
+            _written(repo)
+
+        assert all_sources() == {("p", "de"): {"a", "b"}}
+
+
+class TestFindings:
+    def test_a_finding_withdraws_the_verified_ref(self):
+        _verified()
+        _finding()
+
+        assert get_verified_refs() == []
+        assert get_verified_refs(page_path="p", locale="de") == []
+        assert flagged_pages() == {("p", "de")}
+
+    def test_a_new_verification_clears_the_finding(self):
+        _verified("1")
+        _finding()
+        _verified("2")
+
+        assert [row["source_ref"] for row in get_verified_refs()] == ["2"]
+        assert flagged_pages() == set()
+
+    def test_ordinary_writes_neither_flag_nor_withdraw(self):
+        _verified()
+        _written("repo")
+
+        assert len(get_verified_refs()) == 1
+        assert flagged_pages() == set()

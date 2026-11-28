@@ -43,22 +43,36 @@ class Plan:
 
 
 def list_all_pages(client: Any) -> list[dict[str, Any]]:
-    found: list[dict[str, Any]] = []
+    """Every page once. The listing is paged search, so entries can repeat while others are missed."""
+    found: dict[Key, dict[str, Any]] = {}
+    offset = 0
     while True:
-        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=len(found))
-        found.extend(result["pages"])
+        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=offset)
+        for page in result["pages"]:
+            found[(page["path"], page["locale"])] = page
+        offset += len(result["pages"])
         pagination = result["pagination"]
-        if not result["pages"] and len(found) < pagination["total_count"]:
-            raise RuntimeError(f"page listing incomplete: {len(found)} of {pagination['total_count']}")
-        if not pagination["has_more"]:
-            return found
+        if not pagination["has_more"] or not result["pages"]:
+            break
+    if len(found) < pagination["total_count"]:
+        raise RuntimeError(f"page listing incomplete: {len(found)} of {pagination['total_count']}")
+    return list(found.values())
 
 
-def _state(checkout: Path, target: projects.Target, page: dict[str, Any], verified: dict[str, Any] | None) -> PagePlan:
-    path, locale = page["path"], page["locale"]
+def _state(
+    client: Any, checkout: Path, target: projects.Target, key: Key, verified: dict[str, Any] | None, flagged: bool
+) -> PagePlan:
+    path, locale = key
+    if flagged:
+        return PagePlan(path, locale, "check", "finding after verification")
     if verified is None:
         return PagePlan(path, locale, "check", "never verified")
-    if verified["page_updated_at"] != page.get("updatedAt"):
+    try:
+        # The listing comes from the search index, which can lag behind an edit.
+        updated_at = pages.get_page(client, path=path, locale=locale).get("updatedAt")
+    except ValueError as error:
+        return PagePlan(path, locale, "blocked", f"not readable: {error}")
+    if verified["page_updated_at"] != updated_at:
         return PagePlan(path, locale, "check", "page changed since verification")
     sha = projects.resolve_commit(checkout, verified["source_ref"])
     if sha is None:
@@ -69,53 +83,75 @@ def _state(checkout: Path, target: projects.Target, page: dict[str, Any], verifi
 
 
 def build_plan(
-    listing: Sequence[dict[str, Any]], root: Path, fetch: bool = True, only: Sequence[str] | None = None
+    listing: Sequence[dict[str, Any]],
+    root: Path,
+    *,
+    client: Any,
+    fetch: bool = True,
+    only: Sequence[str] | None = None,
 ) -> Plan:
     verified = {(r["page_path"], r["locale"]): r for r in history.get_verified_refs()}
     written = history.latest_sources()
+    named = history.all_sources()
+    flagged = history.flagged_pages()
 
-    def source_of(key: Key) -> str:
-        row = verified.get(key) or written.get(key)
-        return row["source_repo"] if row else ""
+    def repos_of(key: Key) -> set[str]:
+        """The page's own repositories, else those of its other locales."""
+        return named.get(key) or set().union(*(repos for other, repos in named.items() if other[0] == key[0]))
 
-    repo_by_path: dict[str, str] = {}
-    for key in sorted(set(verified) | set(written)):
-        repo_by_path.setdefault(key[0], source_of(key))
+    def assigned(key: Key) -> str:
+        if key in written:
+            return str(written[key]["source_repo"])
+        siblings = sorted(other for other in written if other[0] == key[0])
+        return str(written[siblings[0]]["source_repo"]) if siblings else ""
 
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[str, list[Key]] = {}
     unmapped: list[Key] = []
     for page in listing:
         key = (page["path"], page["locale"])
-        repo = source_of(key) or repo_by_path.get(page["path"], "")
-        if repo:
-            grouped.setdefault(repo, []).append(page)
+        if repo := assigned(key):
+            grouped.setdefault(repo, []).append(key)
         else:
             unmapped.append(key)
 
     checkouts = projects.discover(root)
+
+    def several_sources(key: Key) -> str:
+        """A page fed by several checkouts cannot be judged against one of them."""
+        repos = repos_of(key)
+        distinct = {checkouts[name] for repo in repos if (name := repo.split("/")[-1]) in checkouts}
+        return f"several source repositories: {', '.join(sorted(repos))}" if len(distinct) > 1 else ""
+
     plans: list[ProjectPlan] = []
     for repo in sorted(grouped):
         if only is not None and repo not in only:
             continue
-        members = sorted(grouped[repo], key=lambda p: (p["path"], p["locale"]))
+        members = sorted(grouped[repo])
         checkout = checkouts.get(repo.split("/")[-1])
         if checkout is None:
-            blocked = [PagePlan(p["path"], p["locale"], "blocked", "no checkout") for p in members]
+            blocked = [PagePlan(*key, "blocked", "no checkout") for key in members]
             plans.append(ProjectPlan(repo, None, None, blocked))
             continue
         note = projects.fetch(checkout) if fetch else ""
+        mixed = {key: reason for key in members if (reason := several_sources(key))}
         refs = [
             row["source_ref"]
-            for p in members
-            for row in (verified.get((p["path"], p["locale"])), written.get((p["path"], p["locale"])))
+            for key in members
+            if key not in mixed
+            for row in (verified.get(key), written.get(key))
             if row
         ]
         try:
             target = projects.select_target(checkout, refs)
         except projects.ProjectError as error:
-            blocked = [PagePlan(p["path"], p["locale"], "blocked", str(error)) for p in members]
-            plans.append(ProjectPlan(repo, checkout, None, blocked))
+            blocked = [PagePlan(*key, "blocked", str(error)) for key in members]
+            plans.append(ProjectPlan(repo, checkout, None, blocked, note))
             continue
-        states = [_state(checkout, target, p, verified.get((p["path"], p["locale"]))) for p in members]
+        states = [
+            PagePlan(*key, "blocked", mixed[key])
+            if key in mixed
+            else _state(client, checkout, target, key, verified.get(key), key in flagged)
+            for key in members
+        ]
         plans.append(ProjectPlan(repo, checkout, target, states, note))
     return Plan(plans, unmapped)

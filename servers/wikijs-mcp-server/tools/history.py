@@ -65,6 +65,32 @@ def mark_verified(
     )
 
 
+_FINDING_SUMMARY = "doc-check: finding after verification"
+
+
+def flag_finding(
+    *, page_path: str, locale: str, source_repo: str, source_ref: str, page_updated_at: str
+) -> None:
+    """Record that a later check found a deviation; the older verified ref no longer holds."""
+    log_page_change(
+        page_path=page_path, locale=locale, source_repo=source_repo, source_ref=source_ref,
+        summary=_FINDING_SUMMARY, page_updated_at=page_updated_at,
+    )
+
+
+def flagged_pages() -> set[tuple[str, str]]:
+    """(page, locale) pairs with a finding newer than their newest verification."""
+    query = """
+        SELECT page_path, locale
+        FROM page_history
+        GROUP BY page_path, locale
+        HAVING MAX(CASE WHEN summary = ? THEN id ELSE 0 END) > MAX(CASE WHEN verified = 1 THEN id ELSE 0 END)
+    """
+    with db_connection() as conn:
+        rows = conn.execute(query, (_FINDING_SUMMARY,)).fetchall()
+    return {(row["page_path"], row["locale"]) for row in rows}
+
+
 def get_verified_refs(
     *, page_path: str | None = None, locale: str | None = None
 ) -> list[dict[str, Any]]:
@@ -72,6 +98,7 @@ def get_verified_refs(
 
     Later unverified writes do not hide an older verified ref: the verified
     ref is the last point at which the page was checked against the code.
+    A later finding (see flag_finding) does withdraw it.
     """
     query = """
         SELECT page_path, locale, source_repo, source_ref, page_updated_at, changed_at AS verified_at
@@ -83,8 +110,15 @@ def get_verified_refs(
                 AND h.locale = page_history.locale
                 AND h.verified = 1
           )
+          AND NOT EXISTS (
+              SELECT 1 FROM page_history f
+              WHERE f.page_path = page_history.page_path
+                AND f.locale = page_history.locale
+                AND f.summary = ?
+                AND f.id > page_history.id
+          )
     """
-    params: list[Any] = []
+    params: list[Any] = [_FINDING_SUMMARY]
     if page_path is not None:
         query += " AND page_path = ?"
         params.append(page_path)
@@ -110,6 +144,17 @@ def latest_sources() -> dict[tuple[str, str], dict[str, Any]]:
     with db_connection() as conn:
         rows = conn.execute(query).fetchall()
     return {(row["page_path"], row["locale"]): dict(row) for row in rows}
+
+
+def all_sources() -> dict[tuple[str, str], set[str]]:
+    """Every source repo ever named, per (page, locale)."""
+    query = "SELECT DISTINCT page_path, locale, source_repo FROM page_history WHERE source_repo != ''"
+    with db_connection() as conn:
+        rows = conn.execute(query).fetchall()
+    found: dict[tuple[str, str], set[str]] = {}
+    for row in rows:
+        found.setdefault((row["page_path"], row["locale"]), set()).add(row["source_repo"])
+    return found
 
 
 def get_page_history(

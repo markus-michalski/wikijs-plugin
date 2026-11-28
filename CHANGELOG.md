@@ -12,17 +12,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `bin/doc-check`: unattended source check. `plan` lists pages that need a check without using
   tokens; `run` has two independent read-only `claude -p` runs check them (a third judges their
-  findings), records pages both runs pass as verified and writes reports to
-  `~/.wikijs-plugin/reports/`. It never changes a wiki page
+  findings), records pages both runs pass without any finding as verified and writes reports to
+  `~/.wikijs-plugin/reports/`. A new run continues where the last one stopped. It never changes a
+  wiki page. The checkout folder can be set with `DOC_CHECK_PROJECTS_ROOT`
 
 ### Changed
-- Nothing yet
+- `docs-wiki` and `source-check` document only what users configure, call or deliberately
+  customise. Internals do not count as undocumented, and wrong claims about them are removed
+- `docs-wiki` updates and quality upgrades read the latest `doc-check` report of the project and
+  fix the findings that still apply
+- `wikijs_get_verified_refs` no longer returns a page for which `doc-check` found a deviation
+  after its last verification
 
 ### Deprecated
 - Nothing yet
 
 ### Removed
-- Nothing yet
+- The standard subpage `technical`. For a project that still has one, `docs-wiki` proposes at the
+  next update to delete it and does so only with consent
 
 ### Fixed
 - Nothing yet

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,19 +21,26 @@ class Target(NamedTuple):
     name: str
     sha: str
     note: str
+    markable: bool = True  # pages passing against it may be recorded as verified
 
 
-def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_git(command: list[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """git without any chance to wait for input."""
+    return subprocess.run(
+        ["git", *command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+        env={**os.environ, **(env or {}), "GIT_TERMINAL_PROMPT": "0"},
+        timeout=_GIT_TIMEOUT,
+    )
+
+
+def git(repo: Path, *args: str, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
-            ["git", "-C", str(repo), *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            stdin=subprocess.DEVNULL,
-            timeout=_GIT_TIMEOUT,
-        )
+        return _run_git(["-C", str(repo), *args], env)
     except (OSError, subprocess.TimeoutExpired) as error:
         return subprocess.CompletedProcess(args, 1, "", str(error))
 
@@ -72,26 +80,43 @@ def fetch(repo: Path) -> str:
     """Refresh remote branches and tags; returns a note when that was not possible."""
     if not git(repo, "config", "--get", "remote.origin.url").stdout.strip():
         return ""
-    done = git(repo, "fetch", "--quiet", "--tags", "origin")
+    ssh = os.environ.get("GIT_SSH_COMMAND") or git(repo, "config", "--get", "core.sshCommand").stdout.strip()
+    batch = {"GIT_SSH_COMMAND": f"{ssh or 'ssh'} -o BatchMode=yes"}
+    done = git(repo, "fetch", "--quiet", "--tags", "origin", env=batch)
     return "" if done.returncode == 0 else "git fetch failed, local state used"
+
+
+def _latest_release(repo: Path) -> str | None:
+    tags = [tag for tag in git(repo, "tag", "--list").stdout.split() if _RELEASE_TAG.match(tag)]
+    return max(tags, key=lambda tag: [int(part) for part in tag.removeprefix("v").split(".")], default=None)
+
+
+def _branch_candidates(repo: Path) -> list[str]:
+    """The default branch: as the remote has it, then the checkout if it is on that branch."""
+    default = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").stdout.strip()
+    names = [default.removeprefix("origin/")] if default else ["main", "master"]
+    candidates = [default] if default else [f"origin/{name}" for name in names]
+    if git(repo, "branch", "--show-current").stdout.strip() in names:
+        candidates.append("HEAD")
+    return candidates
 
 
 def select_target(repo: Path, known_refs: Iterable[str]) -> Target:
     """The latest release, unless pages already describe something newer.
 
     `known_refs` are the commits pages were written or verified at. A target that does
-    not contain all of them would report newer documentation as wrong.
+    not contain all of them would report newer documentation as wrong. If neither the
+    release nor the default branch contains them, the checked out commit is used, but
+    nothing checked against it counts as verified.
     """
     known = [sha for ref in known_refs if (sha := resolve_commit(repo, ref))]
 
     def contains_all(commit: str) -> bool:
         return all(git(repo, "merge-base", "--is-ancestor", sha, commit).returncode == 0 for sha in known)
 
-    tags = git(repo, "tag", "--list", "--sort=-v:refname").stdout.split()
-    release = next((tag for tag in tags if _RELEASE_TAG.match(tag)), None)
+    release = _latest_release(repo)
     candidates = [release] if release else []
-    candidates += ["origin/HEAD", "HEAD"]
-    for name in candidates:
+    for name in candidates + _branch_candidates(repo):
         sha = resolve_commit(repo, name)
         if sha and contains_all(sha):
             newer = release and name != release
@@ -100,19 +125,14 @@ def select_target(repo: Path, known_refs: Iterable[str]) -> Target:
     head = resolve_commit(repo, "HEAD")
     if head is None:
         raise ProjectError(f"{repo} has no commit")
-    return Target("HEAD", head, "some page commits are not contained in this checkout's branch")
+    note = "neither release nor default branch holds all page commits: checked, but not recorded as verified"
+    return Target("HEAD", head, note, markable=False)
 
 
 def clone_at(repo: Path, sha: str, destination: Path) -> None:
     """A fresh clone at `sha`, so uncommitted work never takes part in a check."""
     try:
-        done = subprocess.run(
-            ["git", "clone", "--quiet", "--no-hardlinks", "--no-checkout", str(repo), str(destination)],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=_GIT_TIMEOUT,
-        )
+        done = _run_git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", str(repo), str(destination)])
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ProjectError(f"clone of {repo} failed: {error}") from error
     if done.returncode != 0:

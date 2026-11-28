@@ -21,12 +21,11 @@ innerhalb ihrer Seite. Eine Unterseite wird nur angelegt, wenn es dazu Inhalt gi
 
 | Seite | Pfad | Sektionen |
 |-------|------|-----------|
-| Hub | `osticket/{plugin}` | 1, 3, 4, 5, 6, 14, 15 (kurz, mit Dokumentations-Tabelle) |
+| Hub | `osticket/{plugin}` | 1, 3, 4, 5, 6, 12, 13 (kurz, mit Dokumentations-Tabelle) |
 | Installation | `.../installation` | 7 |
 | Konfiguration | `.../configuration` | 8 |
 | Verwendung | `.../usage` | 9 |
-| Fehlerbehebung | `.../troubleshooting` | 11, 13 |
-| Technik | `.../technical` | 10, 12 (Signal Hooks hier, bei viel Inhalt eigene Seite `.../signal-hooks`) |
+| Fehlerbehebung | `.../troubleshooting` | 10, 11 |
 
 Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentations-Tabelle auf dem Hub ersetzt.
 
@@ -79,17 +78,7 @@ Danach: Plugin aktivieren (Admin Panel → Verwalten → Plugins)
 ### 9. Verwendung
 - Plugin-spezifisch (Toolbar Buttons, Admin Interface, API, etc.)
 
-### 10. Signal Hooks (osTicket-spezifisch!)
-- PFLICHT-Sektion fuer osTicket Plugins
-- Tabelle: Signal | Handler | Zweck
-
-```markdown
-| Signal | Handler | Zweck |
-|--------|---------|-------|
-| `signal.name` | `methodName()` | Beschreibung |
-```
-
-### 11. Fehlerbehebung
+### 10. Fehlerbehebung
 - Mindestens 3 Probleme
 - IMMER dieses Pattern:
 
@@ -108,38 +97,29 @@ Danach: Plugin aktivieren (Admin Panel → Verwalten → Plugins)
 [Loesung mit Code-Beispiel wenn moeglich]
 ```
 
-### 12. Technische Details
-- Plugin-Verzeichnisstruktur als Code-Block
-- Architektur-Diagramm (Mermaid PFLICHT)
-- Security Features
-- Performance Optimizations
-
-### 13. FAQ
+### 11. FAQ
 - Gruppiert: Allgemein, Kompatibilitaet, Erweitert
 - Q/A Format
 
-### 14. Lizenz
+### 12. Lizenz
 - GPL v2 (Standard fuer osTicket Plugins)
 
-### 15. Support
+### 13. Support
 - GitHub Issue Tracker Link
 - "Beim Melden angeben:" Liste
 
 
 ## Mermaid-Diagramm-Vorlage
 
-Signal-Flow-Diagramm fuer osTicket Plugins:
+Ablauf aus Anwendersicht:
 
 ````markdown
 ::block-diagram
 ```mermaid
 graph TD
-    A["osTicket Core Event"] --> B{"Plugin Active?"}
-    B -->|No| C["Default Behavior"]
-    B -->|Yes| D["Signal Handler"]
-    D --> E["Plugin Logic"]
-    E --> F["Modified Response"]
-    F --> G["osTicket Continues"]
+    A["User Action"] --> B{"Plugin Active?"}
+    B -->|No| C["Default Behaviour"]
+    B -->|Yes| D["Plugin Behaviour"]
 ```
 ::
 ````
@@ -152,15 +132,8 @@ Fuer Plugins mit API:
 sequenceDiagram
     participant C as Client
     participant A as osTicket API
-    participant P as Plugin
-    participant DB as Database
 
     C->>A: POST /api/tickets.json
-    A->>P: Signal api.ticket.create
-    P->>P: Validate and Process
-    P->>DB: Save Data
-    DB-->>P: Success
-    P-->>A: Ticket Created
     A-->>C: 201 JSON Response
 ```
 ::
@@ -169,7 +142,7 @@ sequenceDiagram
 ## Agent-Einsatz fuer osTicket
 
 1. **docs-architect** → README.md, plugin.php, config.php, Signal-Handler analysieren
-2. **mermaid-expert** → Signal-Flow-Diagramm, ggf. API-Sequenzdiagramm
+2. **mermaid-expert** → Ablauf-Diagramm aus Anwendersicht, ggf. API-Sequenzdiagramm
 3. **tutorial-engineer** → Installation als Tabs, Use-Case-basierte Anleitungen
 4. **api-documenter** → Nur falls Plugin API-Endpunkte bereitstellt
 5. **reference-builder** → Admin-Settings-Tabelle, Signal-Hook-Tabelle

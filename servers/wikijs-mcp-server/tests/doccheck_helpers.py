@@ -8,6 +8,7 @@ from typing import Any
 
 _IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false",
              "-c", "tag.gpgsign=false"]
+STAMP = "2026-01-01T00:00:00Z"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -37,7 +38,7 @@ class FakeWiki:
 
     def __init__(self, pages: dict[tuple[str, str], str] | None = None) -> None:
         self.pages = {
-            key: {"updatedAt": "2026-01-01T00:00:00Z", "content": content}
+            key: {"updatedAt": STAMP, "content": content}
             for key, content in (pages or {}).items()
         }
 
@@ -52,5 +53,5 @@ class FakeWiki:
         keys = sorted(self.pages)
         return {"pages": [self._page(k) for k in keys[offset:offset + limit]], "total": len(keys)}
 
-    def get_page_by_path(self, path: str, locale: str = "en") -> dict[str, Any] | None:
+    def get_page_by_path(self, path: str, locale: str = "en", *, full: bool = False) -> dict[str, Any] | None:
         return self._page((path, locale)) if (path, locale) in self.pages else None
