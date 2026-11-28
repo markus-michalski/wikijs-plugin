@@ -148,7 +148,7 @@ def test_run_shows_unmapped_pages_and_fetch_notes(wired, monkeypatch, capsys):
     assert "Note a: git fetch failed" in out
 
 
-def test_the_projects_folder_may_be_set_in_the_env_file(wired, monkeypatch):
+def test_the_projects_folder_may_be_set_in_the_env_file(wired, monkeypatch, capsys):
     """make_client() loads ~/.wikijs-plugin/.env, so the folder is read after it."""
 
     def client_that_loads_the_env_file():
@@ -156,8 +156,10 @@ def test_the_projects_folder_may_be_set_in_the_env_file(wired, monkeypatch):
         return wired.wiki
 
     monkeypatch.setattr(cli, "make_client", client_that_loads_the_env_file)
+    monkeypatch.setattr(Path, "home", lambda: wired.root / "no-home")
 
     assert cli.main(["plan", "--no-fetch"]) == 0
+    assert "a [HEAD]: 1x never verified" in capsys.readouterr().out
 
 
 def test_an_error_escaping_a_check_counts_as_a_failure(wired, monkeypatch):

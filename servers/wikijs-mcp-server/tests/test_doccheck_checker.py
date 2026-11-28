@@ -320,11 +320,136 @@ def test_a_later_verification_by_hand_stands(tmp_path):
     verify_by_hand(world, "c")
 
     result = world.check(Reviewer(), run="r2")
-    world.check(Reviewer(), run="r3")
 
-    assert verified() == ["c"]
+    assert verified() == ["c"], "checked directly: a later run could verify c again by itself"
+    assert result.flagged == []
     assert "plugin/c" not in [f["path"] for f in result.findings], "the owner has settled it"
     assert [p.state for p in world.plan().pages if p.path == "plugin/c"] == ["current"]
+
+
+def test_a_page_verified_after_its_answer_is_asked_again_if_it_still_needs_a_check(tmp_path):
+    world = World(tmp_path, names=("a",))
+    older = world.sha
+    commit(world.repo, "src/app.txt", "two")
+    git(world.repo, "tag", "v1.1.0")
+    world.check(Reviewer(findings={file_of("a"): [file_of("a")]}))
+    history.mark_verified(
+        page_path="plugin/a", locale="en", source_repo="plugin", source_ref=older, page_updated_at=STAMP
+    )
+    assert world.plan().pages[0].state == "check"
+    second = Reviewer()
+
+    result = world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2
+    assert result.marked == [("plugin/a", "en")], "neither the old finding nor the old verdict blocks"
+
+
+def test_an_aborted_run_does_not_list_a_settled_finding(tmp_path, one_per_batch):
+    world = World(tmp_path, names=("b",), current=("c",))
+    world.check(Reviewer(findings={file_of("b"): [file_of("c")]}, fail_on={2: claude_run.ClaudeFailed("limit")}))
+    verify_by_hand(world, "c")
+
+    result = world.check(Reviewer(fail_on={1: claude_run.ClaudeFailed("limit")}), run="r2")
+
+    assert result.findings == []
+
+
+# --- answers belong to the text they were given about ----------------------------------
+
+
+@pytest.mark.parametrize("already_verified", [False, True], ids=["open", "verified"])
+def test_a_resumed_batch_counts_findings_on_pages_edited_since_it_started(tmp_path, one_per_batch, already_verified):
+    names, current = (("a",), ("b",)) if already_verified else (("a", "b"), ())
+    world = World(tmp_path, names=names, current=current)
+    world.check(Reviewer(fail_on={2: claude_run.ClaudeFailed("limit")}))
+    touch(world, "b")
+    if already_verified:
+        verify_by_hand(world, "b")
+    second = Reviewer(findings={file_of("a"): [file_of("b")]})
+
+    result = world.check(second, run="r2")
+
+    assert "b" not in verified()
+    assert "plugin/b" in [f["path"] for f in result.findings]
+
+
+def test_a_resumed_batch_can_name_pages_added_since_it_started(tmp_path):
+    world = World(tmp_path, names=("a",))
+    world.check(Reviewer(fail_on={2: claude_run.ClaudeFailed("limit")}))
+    world.wiki.pages[("plugin/new", "en")] = {"updatedAt": STAMP, "content": "n"}
+    history.log_page_change(page_path="plugin/new", locale="en", source_repo="plugin", source_ref=world.sha)
+    schemas = []
+    reviewer = Reviewer()
+
+    def ask(prompt, schema, cwd):
+        schemas.append(schema)
+        return reviewer(prompt, schema, cwd)
+
+    world.check(ask, run="r2")
+
+    named = schemas[0]["properties"]["findings"]["items"]["properties"]["page"]["enum"]
+    assert file_of("new") in named
+
+
+@pytest.mark.parametrize("verdict", ["fail", "warn"])
+def test_a_doubt_from_one_run_stays_when_the_other_gave_no_verdict(tmp_path, verdict):
+    world = World(tmp_path, names=("a",))
+    answers = [
+        {"pages": [{"page": file_of("a"), "verdict": verdict, "claims_checked": 1}]},
+        {"pages": []},
+    ]
+    world.check(lambda prompt, schema, cwd: {**answers.pop(0), "findings": [], "undocumented": []})
+    second = Reviewer()
+
+    result = world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2, "a verdict from one run is no answer"
+    assert verified() == []
+    assert verdict in report(result)
+
+
+def test_changed_records_are_not_read_by_a_newer_checker(tmp_path, monkeypatch):
+    world = World(tmp_path, names=("a",))
+    world.check(Reviewer(findings={file_of("a"): [file_of("a")]}))
+    monkeypatch.setattr(checker, "RECORD_FORMAT", checker.RECORD_FORMAT + 1)
+    second = Reviewer()
+
+    world.check(second, run="r2")
+
+    assert second.calls == [file_of("a")] * 2
+
+
+# --- what may withdraw a verification --------------------------------------------------
+
+
+def test_a_target_that_may_not_verify_does_not_withdraw_either(tmp_path):
+    world = World(tmp_path, names=("a",), current=("c",))
+    git(world.repo, "checkout", "-q", "-b", "side")
+    side = commit(world.repo, "src/side.txt", "s")
+    git(world.repo, "checkout", "-q", "main")
+    history.log_page_change(page_path="plugin/a", locale="en", source_repo="plugin", source_ref=side)
+    project = world.plan()
+    assert project.target.markable is False
+
+    result = checker.check_project(
+        project, world.wiki, Reviewer(findings={file_of("a"): [file_of("c")]}), world.reports / "r1"
+    )
+
+    assert "c" in verified()
+    assert result.flagged == []
+    assert "plugin/c" in [f["path"] for f in result.findings]
+
+
+def test_a_failed_adjudication_withdraws_the_verification_meanwhile(tmp_path):
+    world = World(tmp_path, names=("a",), current=("c",))
+    reviewer = Reviewer(findings={file_of("a"): [file_of("c")]}, fail_on={3: claude_run.ClaudeFailed("limit")})
+
+    result = world.check(reviewer)
+
+    assert "c" not in verified()
+    assert "plugin/c" in report(result)
+    assert result.flagged == [("plugin/c", "en")]
 
 
 def test_a_finding_withdraws_the_verification_of_a_page_whose_code_changed(tmp_path):

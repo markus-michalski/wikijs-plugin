@@ -232,6 +232,12 @@ class TestFindings:
         assert [row["source_ref"] for row in get_verified_refs()] == ["2"]
         assert flagged_pages() == set()
 
+    def test_a_finding_is_not_a_ref_the_page_was_written_at(self):
+        _written("repo", ref="written")
+        _finding()
+
+        assert latest_sources()[("p", "de")]["source_ref"] == "written"
+
     def test_ordinary_writes_neither_flag_nor_withdraw(self):
         _verified()
         _written("repo")

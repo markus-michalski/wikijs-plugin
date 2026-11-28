@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from doccheck import planner, projects
 from tools import history
@@ -323,6 +325,14 @@ def test_a_failed_fetch_leaves_a_note(root):
     assert "fetch failed" in projects.fetch(repo)
 
 
+def without_configured_ssh(monkeypatch):
+    """Independent of how the machine running the tests is set up."""
+    for name in ("GIT_SSH", "GIT_SSH_VARIANT", "GIT_SSH_COMMAND"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
 def test_git_never_waits_for_input_and_reads_utf8(root, tmp_path, monkeypatch):
     origin, repo = clone_of(root, tmp_path)
     seen = []
@@ -333,7 +343,7 @@ def test_git_never_waits_for_input_and_reads_utf8(root, tmp_path, monkeypatch):
         return real(command, **options)
 
     monkeypatch.setattr(projects.subprocess, "run", run)
-    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    without_configured_ssh(monkeypatch)
     projects.fetch(repo)
     projects.clone_at(repo, projects.resolve_commit(repo, "HEAD"), tmp_path / "clone")
 
@@ -403,8 +413,7 @@ def test_a_configured_ssh_is_left_alone(root, tmp_path, monkeypatch, environment
     _, repo = clone_of(root, tmp_path)
     if setting:
         git(repo, "config", "core.sshCommand", setting)
-    for name in ("GIT_SSH", "GIT_SSH_VARIANT", "GIT_SSH_COMMAND"):
-        monkeypatch.delenv(name, raising=False)
+    without_configured_ssh(monkeypatch)
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
     seen = []

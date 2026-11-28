@@ -133,16 +133,21 @@ def get_verified_refs(
 
 
 def latest_sources() -> dict[tuple[str, str], dict[str, Any]]:
-    """Newest entry naming a source repo, per (page, locale), verified or not."""
+    """Newest entry naming a source repo, per (page, locale), verified or not.
+
+    Findings are left out: their ref is what was checked, not what the page was written at.
+    """
     query = """
         SELECT page_path, locale, source_repo, source_ref
         FROM page_history
         WHERE id IN (
-            SELECT MAX(id) FROM page_history WHERE source_repo != '' GROUP BY page_path, locale
+            SELECT MAX(id) FROM page_history
+            WHERE source_repo != '' AND summary != ?
+            GROUP BY page_path, locale
         )
     """
     with db_connection() as conn:
-        rows = conn.execute(query).fetchall()
+        rows = conn.execute(query, (_FINDING_SUMMARY,)).fetchall()
     return {(row["page_path"], row["locale"]): dict(row) for row in rows}
 
 

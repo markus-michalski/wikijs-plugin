@@ -301,8 +301,10 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
 - Erhaltene Antworten merkt sich `reports/state.json`. Ein neuer Start prüft nur, was noch keine
   Antwort hat (auch Seiten, für die ein Lauf kein Urteil geliefert hat); offene Seiten werden erst
   wieder geprüft, wenn sich Seite, Code, Prüfregeln, Modell oder Aufwand ändern. Fundstellen
-  bleiben bestehen, solange die betroffene Seite und der Code unverändert sind. `--recheck` verwirft
-  sie und prüft neu.
+  gelten genauso lange: für den Text der Seite, über den sie gemacht wurden, und nur bei gleichem
+  Code, gleichen Prüfregeln, Modell und Aufwand. `--recheck` verwirft alles und prüft neu.
+- Wird gegen einen Stand geprüft, der nichts als verifiziert speichern darf, entzieht der Lauf auch
+  keine Verifizierung; die Fundstellen stehen nur im Bericht.
 - Scheitert ein Projekt, geht es mit dem nächsten weiter und der Lauf endet mit Fehlercode. Nach
   drei Fehlschlägen in Folge (zum Beispiel am Nutzungslimit) hört er auf.
 - Wer `~/.wikijs-plugin` selbst auf andere Rechner synchronisiert: Die Läufe starten ohne Hooks.
