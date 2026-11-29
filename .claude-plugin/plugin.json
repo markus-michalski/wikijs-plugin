@@ -1,7 +1,7 @@
 {
   "name": "wikijs-plugin",
   "version": "2.2.0",
-  "description": "Wiki.js integration for Claude Code — MCP server for page CRUD/search plus a docs-wiki skill that orchestrates documentation agents to publish DE+EN docs, plus a translation-check skill that gates publishing on natural-sounding text",
+  "description": "Wiki.js integration for Claude Code — MCP server for page CRUD/search, a docs-wiki skill that orchestrates documentation agents to publish DE+EN docs, source-check and translation-check as publishing gates, and doc-check for unattended checks of published pages",
   "author": {
     "name": "Markus Michalski"
   },

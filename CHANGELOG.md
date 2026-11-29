@@ -10,10 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `/wikijs-plugin:doc-check`: runs the unattended source check from Claude Code. It shows what is
+  due, checks the chosen project in the background, summarises the report and offers the
+  documentation update. It asks before every run
 
 ### Changed
-- Nothing yet
+- `doc-check run` refuses to start while another run is active, so that parallel runs cannot
+  overwrite each other's saved answers
 
 ### Deprecated
 - Nothing yet

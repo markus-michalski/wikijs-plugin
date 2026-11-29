@@ -18,7 +18,7 @@ from typing import Any
 from tools.client import WikiJsClient, WikiJsError
 from tools.config import load_credentials, load_site_id
 
-from doccheck import checker, claude_run, planner
+from doccheck import checker, claude_run, lock, planner
 
 REPORT_ROOT = Path.home() / ".wikijs-plugin" / "reports"
 ROOT_VARIABLE = "DOC_CHECK_PROJECTS_ROOT"
@@ -170,6 +170,18 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     options = _arguments(argv)
+    if options.command == "plan":
+        return _execute(options)
+    try:
+        # Held from before the plan: another run must not change what it is based on.
+        with lock.single_run(REPORT_ROOT / "run.lock"):
+            return _execute(options)
+    except (lock.RunActive, lock.LockFailed) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+
+
+def _execute(options: argparse.Namespace) -> int:
     try:
         client = make_client()
         root = _projects_root(options.projects_root)
