@@ -257,7 +257,9 @@ bin/doc-check run --all                     # alle offenen Projekte
 ```
 
 Ein Lauf dauert Minuten bis Stunden. Wer ihn aus Claude Code startet, tut das im Hintergrund
-(`run_in_background`), sonst bricht ihn das Zeitlimit des Bash-Tools ab.
+(`run_in_background`), sonst bricht ihn das Zeitlimit des Bash-Tools ab; dafür gibt es den Skill
+`/wikijs-plugin:doc-check`. Es läuft immer nur ein `run` gleichzeitig, ein zweiter bricht mit einer
+Meldung ab.
 
 **Voraussetzungen:** `git`, die lokalen Checkouts der Projekte und ein aktuelles Claude Code
 (erprobt mit 2.1.332; fehlt eine benötigte Option, bricht `run` vor der ersten Prüfung ab). Unter

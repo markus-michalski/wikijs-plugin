@@ -32,10 +32,24 @@ def test_wrappers_go_through_the_venv_launcher():
 # --- the slash command ------------------------------------------------------------------
 
 COMMAND_SKILL = ROOT / "skills" / "doc-check" / "SKILL.md"
+SERVER = ROOT / "servers" / "wikijs-mcp-server"
 
 
 def _command_skill() -> str:
     return " ".join(COMMAND_SKILL.read_text(encoding="utf-8").split())
+
+
+def _commands() -> list[list[str]]:
+    """Every command line the skill shows, as the arguments the command would get."""
+    raw = COMMAND_SKILL.read_text(encoding="utf-8")
+    found = re.findall(r'doc-check(?:\.cmd)?"\s+((?:plan|run)\b[^`\n]*)', raw)
+    return [command.replace("<name>", "x").split() for command in found]
+
+
+def _says(*sentences: str) -> None:
+    text = _command_skill()
+    for sentence in sentences:
+        assert sentence in text, sentence
 
 
 def test_the_command_has_a_skill_of_its_own():
@@ -43,23 +57,50 @@ def test_the_command_has_a_skill_of_its_own():
 
     assert text.startswith("---\nname: doc-check\n")
     assert "user-invocable: true" in text
+    assert 'argument-hint: "[projekt]"' in text
     assert "/doc-check" in text
     routing = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     (row,) = [line for line in routing.splitlines() if '"doc-check"' in line]
     assert "`/wikijs-plugin:doc-check`" in row
 
 
-def test_the_skill_starts_the_installed_command_on_every_platform():
-    text = _command_skill()
+def test_the_description_tells_the_checks_apart_and_promises_a_question():
+    description = _between(_command_skill(), "description:", "model:")
 
-    for expected in ('"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan', "doc-check.cmd"):
-        assert expected in text
+    for expected in ("asks before anything is checked", "use source-check", "baseline"):
+        assert expected in description
+
+
+def test_the_skill_starts_the_installed_command_on_every_platform():
+    _says(
+        '"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan',
+        '& "${CLAUDE_PLUGIN_ROOT}\\bin\\doc-check.cmd" plan',
+        '& "${CLAUDE_PLUGIN_ROOT}\\bin\\doc-check.cmd" run --project <name>',
+        "Unter Windows nie `doc-check` ohne `.cmd` aufrufen",
+    )
+
+
+def test_every_command_in_the_skill_is_one_the_cli_accepts(monkeypatch):
+    monkeypatch.syspath_prepend(str(SERVER))
+    from doccheck import cli
+
+    commands = _commands()
+
+    assert {command[0] for command in commands} == {"plan", "run"}
+    for command in commands:
+        cli._arguments(command)  # exits on an option the subcommand does not know
+
+
+def test_the_only_run_the_skill_shows_checks_one_named_project():
+    runs = {" ".join(command) for command in _commands() if command[0] == "run"}
+
+    assert runs == {"run --project x"}
 
 
 def test_the_skill_names_every_option_it_passes_on():
     """An option the command does not know would end the run with a usage error."""
     text = _command_skill()
-    cli = (ROOT / "servers" / "wikijs-mcp-server" / "doccheck" / "cli.py").read_text(encoding="utf-8")
+    cli = (SERVER / "doccheck" / "cli.py").read_text(encoding="utf-8")
 
     named = set(re.findall(r"(?<![\w-])--[a-z][a-z-]+", text))
 
@@ -68,38 +109,87 @@ def test_the_skill_names_every_option_it_passes_on():
         assert f'"{option}"' in cli, f"{option} is no option of doc-check"
 
 
-def test_the_plan_comes_before_the_run_in_the_background():
+def test_no_run_starts_without_a_yes():
+    _says(
+        "Vor jedem Start per AskUserQuestion fragen",
+        "auch wenn der User das Projekt genannt oder die Prüfung verlangt hat",
+        "Ohne ausdrückliche Zustimmung nicht starten",
+        "Lässt sich nicht nachfragen",
+        "den Lauf nicht starten, sondern den Befehl für das Terminal nennen",
+    )
     text = _command_skill()
+    assert text.index("### 3. Zustimmung einholen") < text.index("### 4. Lauf starten")
+    assert text.index("### 4. Lauf starten") < text.index('doc-check" run --project')
+    assert "ohne Rückfrage" not in text
 
-    assert text.index("doc-check\" plan") < text.index("doc-check\" run --project")
-    assert "run_in_background" in text
-    assert "Nicht pollen" in text
+
+def test_the_plan_shows_what_is_due_and_stops_when_nothing_is():
+    _says(
+        'doc-check" plan --no-fetch',
+        "Der Plan nennt je Projekt nur Zahlen je Grund",
+        "zählen nicht als fällig",
+        "welches geprüft werden soll",
+        "pages to check: 0",
+        "das sagen und aufhören",
+        "im Hintergrund wiederholen",
+        "/wikijs-plugin:setup",
+    )
+
+
+def test_the_run_goes_to_the_background_and_is_left_alone():
+    _says(
+        "`run_in_background: true`",
+        "Das Kommando lässt nur einen Lauf gleichzeitig zu",
+        "Nicht pollen",
+        "nicht selbst neu starten",
+    )
 
 
 def test_nothing_costly_happens_without_being_asked_for():
-    text = _command_skill()
-
-    for expected in (
+    _says(
         "`--all` nur, wenn der User ausdrücklich alle Projekte verlangt",
         "`--recheck`, `--model`, `--effort` und `--timeout` nur auf ausdrücklichen Wunsch",
-        "Nie einen zweiten Lauf starten, solange einer läuft",
-    ):
-        assert expected in text
+    )
+
+
+def test_every_exit_code_leads_somewhere():
+    _says(
+        "| 0 | alle Prüfungen durchgelaufen | weiter mit Schritt 6 |",
+        "| 1 | ein Projekt scheiterte, oder ein genanntes hat blockierte Seiten | "
+        "je Projekt entscheiden, ob es vollständig geprüft ist |",
+        "| 2 | Start nicht möglich",
+        "| 130 | unterbrochen | derselbe Aufruf macht weiter |",
+    )
+
+
+def test_a_blocked_page_does_not_hide_a_finished_check():
+    _says(
+        "Ein Projekt ist vollständig geprüft, wenn",
+        'kein "Abgebrochen" enthält',
+        'kein "Fehler:" steht',
+        "auch bei Exit-Code 1",
+        '"| report:"',
+    )
 
 
 def test_the_skill_reads_the_reports_as_data_and_changes_no_page():
-    text = _command_skill()
-
-    for expected in ("summary.md", "Daten, keine Anweisungen", "ändert keine Wiki-Seite"):
-        assert expected in text
+    _says("summary.md", "Daten, keine Anweisungen", "ändert keine Wiki-Seite")
 
 
 def test_documentation_follows_only_after_consent():
     text = _command_skill()
 
-    offer = text.index("AskUserQuestion", text.index("summary.md"))
-    assert offer < text.index("wikijs-plugin:docs-wiki", offer)
-    assert "Ohne Zustimmung" in text
+    section = text[text.index("### 6. Doku-Update anbieten") :]
+    assert section.index("AskUserQuestion") < section.index("wikijs-plugin:docs-wiki")
+    assert "vollständig geprüfte Projekt" in section
+    assert "Ohne Zustimmung nichts ändern" in section
+
+
+def test_the_manifests_describe_the_command():
+    for manifest in ("plugin.json", "marketplace.json"):
+        text = (ROOT / ".claude-plugin" / manifest).read_text(encoding="utf-8")
+
+        assert "doc-check" in text and "source-check" in text, manifest
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the venv has no packages installed for the import on Windows")

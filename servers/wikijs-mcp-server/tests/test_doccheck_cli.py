@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from doccheck import checker, claude_run, cli, projects
+from doccheck import checker, claude_run, cli, lock, projects
 from tools import history
 
 from tests.doccheck_helpers import FakeWiki, commit, git, make_repo
@@ -153,6 +153,21 @@ def test_run_needs_an_explicit_selection(wired):
 def test_run_checks_the_selected_projects(wired, selection, expected):
     assert wired.main("run", *selection) == 0
     assert wired.checked == expected
+
+
+def test_a_second_run_is_refused_before_it_does_anything(wired, capsys):
+    with lock.single_run(wired.reports / "run.lock"):
+        assert wired.main("run", "--all") == 2
+
+    assert wired.checked == []
+    assert "another doc-check run" in capsys.readouterr().err
+    assert wired.main("run", "--all") == 0, "free again afterwards"
+    assert wired.main("run", "--all") == 0, "and after a run of its own"
+
+
+def test_the_plan_works_while_a_run_is_active(wired):
+    with lock.single_run(wired.reports / "run.lock"):
+        assert wired.main("plan") == 0
 
 
 def test_an_unknown_project_name_is_an_error(wired, capsys):
