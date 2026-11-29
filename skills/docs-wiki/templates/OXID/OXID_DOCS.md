@@ -12,13 +12,13 @@
 ### Open Source (GitHub)
 
 ```markdown
-[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![CI](https://github.com/markus-michalski/{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-GPL%20v3-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![OXID](https://img.shields.io/badge/OXID-7.x-green.svg)](https://www.oxid-esales.com) [![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?logo=php)](https://www.php.net/)
+[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![CI](https://github.com/markus-michalski/{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-GPL%20v3-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![OXID](https://img.shields.io/badge/OXID-{OXID_BADGE}-green.svg)](https://www.oxid-esales.com) [![PHP](https://img.shields.io/badge/PHP-{PHP_BADGE}-777BB4.svg?logo=php)](https://www.php.net/)
 ```
 
 ### Kommerziell
 
 ```markdown
-[![OXID](https://img.shields.io/badge/OXID-7.x-green.svg)](https://www.oxid-esales.com) [![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?logo=php)](https://www.php.net/)
+[![OXID](https://img.shields.io/badge/OXID-{OXID_BADGE}-green.svg)](https://www.oxid-esales.com) [![PHP](https://img.shields.io/badge/PHP-{PHP_BADGE}-777BB4.svg?logo=php)](https://www.php.net/)
 ```
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -52,7 +52,8 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 
 ### 5. Anforderungen
 - Tabelle: Anforderung | Version | Hinweise
-- OXID 7.x, PHP 8.2+, Composer
+- OXID eShop und PHP mit allen unterstuetzten Versionen (z.B. "OXID eShop 7.4–7.6", "PHP 8.3 und 8.4"),
+  Composer. Herkunft und Schreibweise: "Unterstuetzte Versionen" in DOCS_COMMON.md
 
 ### 6. Installation
 

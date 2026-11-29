@@ -83,6 +83,22 @@ Fehler findet, die schon auf einer Seite stehen.
    Quellverzeichnis, das der Baum auf der Seite nie erwähnt. Zahlen wie „sechs Migrationen“ werden
    nachgezählt, nicht übernommen.
 
+**Unterstützte Versionen** (Shopsystem, PHP, Laufzeiten) werden nicht allein am Manifest gemessen,
+sondern wie in `docs-wiki`:
+
+- Zuerst die CI-Matrix (`.github/workflows/`, mit `include` und `exclude`): Eine Version, gegen die
+  die Tests laufen und die das Manifest nicht ausschließt, ist bestätigt, auch wenn `composer.json`
+  oder `package.json` weiter gefasst sind. Deckt die Angabe auf der Seite eine getestete Version
+  nicht ab, die das Manifest nicht ausschließt, ist sie abweichend
+- Dann das Manifest: Eine ungetestete Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist
+  abweichend. Testet die CI eine Version, die das Manifest ausschließt, ist das ein `warn`, ob die
+  Seite sie nennt oder nicht
+- Eine Version, die in keiner CI-Matrix steht und die das Manifest zulässt oder zu der es nichts sagt
+  (typisch: die Obergrenze 7.6 bei `^7.4`), kann der Code nicht belegen. Sie ist eine Angabe des
+  Betreibers und ist **keine Fundstelle**: Sie ändert das Verdikt nicht und verhindert das Markieren
+  nicht. Im Bericht an den User steht sie unter "Nicht prüfbar". Widerspricht ihr der Code (etwa
+  eine Versionsprüfung im Quellcode), ist sie abweichend
+
 Mehrere Seiten desselben Projekts (Hub, Unterseiten, DE und EN) in einem Durchgang prüfen. Die
 Behauptungen sind in beiden Sprachen dieselben, die Fundstelle wird pro Locale genannt.
 
@@ -350,7 +366,8 @@ schlechtesten Einzelergebnis).
   Code korrigieren, danach erneut prüfen.
 - **WARN**: Behauptungen, die sich nicht belegen ließen (nicht auffindbar, semantisch unsicher).
   Gesammelt zeigen, der User entscheidet. Bei WARN wird nicht als verifiziert markiert, solange der
-  User die Stellen nicht freigegeben hat.
+  User die Stellen nicht freigegeben hat. Ausgenommen sind die Versionsangaben, die Schritt 1 als
+  keine Fundstelle einstuft.
 - **PASS**: weiter mit `translation-check`, danach Publish und `wikijs_mark_verified`.
 - **Undokumentiert**: Inventarpunkte, die im Code existieren und im Seiten-Satz nirgends stehen
   (Schritt 1a). Sie ändern weder das Verdikt noch das Markieren und werden in jedem Fall im Block

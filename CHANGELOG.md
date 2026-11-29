@@ -10,10 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `docs-wiki` reads two neighbouring pages and the category cards before writing, states the pattern
+  (structure, number of links, version wording) and asks only when they contradict each other
+- `docs-wiki` writes upgrade and migration texts only after the user confirmed that an earlier
+  version is used in production
 
 ### Changed
-- Nothing yet
+- Documentation names every supported shop and PHP version, taken from the CI matrix and the
+  manifest; a missing upper bound is asked for once per run instead of writing "7.x". Without an
+  answer nothing is guessed, and a page with an open version is never published
+- `source-check` and `doc-check` judge supported versions by the CI matrix, then the manifest. A
+  version the manifest allows but neither of them proves is no longer a finding. Because the check
+  rules changed, answers stored by earlier `doc-check` runs no longer count and open pages are
+  checked again; reports and verified refs stay
 
 ### Deprecated
 - Nothing yet
@@ -22,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- The `docs-wiki` templates no longer carry fixed versions in badges and requirements
 
 ### Security
 - Nothing yet

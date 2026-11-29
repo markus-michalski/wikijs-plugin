@@ -10,7 +10,7 @@
 ## Badge-Vorlage
 
 ```markdown
-[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Bash](https://img.shields.io/badge/Bash-5.0%2B-4EAA25.svg?logo=gnubash)](https://www.gnu.org/software/bash/) [![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg)](https://www.shellcheck.net/)
+[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Bash](https://img.shields.io/badge/Bash-{BASH_BADGE}-4EAA25.svg?logo=gnubash)](https://www.gnu.org/software/bash/) [![ShellCheck](https://img.shields.io/badge/ShellCheck-passing-brightgreen.svg)](https://www.shellcheck.net/)
 ```
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -49,7 +49,7 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 
 ### 5. Anforderungen
 - Tabelle: Anforderung | Version | Hinweise
-- Bash 5.0+, externe Tools (jq, curl, etc.)
+- Bash-Version laut Projekt ("Unterstuetzte Versionen" in DOCS_COMMON.md), externe Tools (jq, curl, etc.)
 
 ### 6. Installation
 

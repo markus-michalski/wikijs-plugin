@@ -67,5 +67,6 @@ pytest tests/smoke/test_source_check.py -q
 pytest tests/smoke/test_source_check_inventory.py -q
 pytest tests/smoke/test_screenshots.py -q
 pytest tests/smoke/test_doc_check.py -q
+pytest tests/smoke/test_docs_wiki_conventions.py -q
 pytest servers/wikijs-mcp-server/tests -q
 ```

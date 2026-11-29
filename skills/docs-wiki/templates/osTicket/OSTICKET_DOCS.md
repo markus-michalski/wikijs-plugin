@@ -10,7 +10,7 @@
 ## Badge-Vorlage
 
 ```markdown
-[![GitHub](https://img.shields.io/badge/GitHub-osticket--{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/osticket-{REPO_NAME}) [![CI](https://github.com/markus-michalski/osticket-{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/osticket-{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-GPL%20v2-blue.svg)](https://github.com/markus-michalski/osticket-{REPO_NAME}/blob/main/LICENSE) [![osTicket](https://img.shields.io/badge/osTicket-1.18.x-green.svg)](https://osticket.com) [![PHP](https://img.shields.io/badge/PHP-8.1%2B-777BB4.svg?logo=php)](https://www.php.net/)
+[![GitHub](https://img.shields.io/badge/GitHub-osticket--{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/osticket-{REPO_NAME}) [![CI](https://github.com/markus-michalski/osticket-{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/osticket-{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-GPL%20v2-blue.svg)](https://github.com/markus-michalski/osticket-{REPO_NAME}/blob/main/LICENSE) [![osTicket](https://img.shields.io/badge/osTicket-{OSTICKET_BADGE}-green.svg)](https://osticket.com) [![PHP](https://img.shields.io/badge/PHP-{PHP_BADGE}-777BB4.svg?logo=php)](https://www.php.net/)
 ```
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -56,6 +56,8 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 
 ### 6. Systemanforderungen
 - IMMER als Tabelle: Anforderung | Version | Hinweise
+- osTicket und PHP mit allen unterstuetzten Versionen, Herkunft und Schreibweise:
+  "Unterstuetzte Versionen" in DOCS_COMMON.md
 - Optionale Abhaengigkeiten separat
 
 ### 7. Installation

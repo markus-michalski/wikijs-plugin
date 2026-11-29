@@ -71,6 +71,22 @@ Read THREE files from `{base_directory}/templates/`:
 | Bash/Shell | `Bash/BASH_DOCS.md` |
 | Claude Agent | `Agent/AGENT_DOCS.md` |
 
+### 4a. Nachbarseiten, Versionen, Produktivbetrieb — vor dem Schreiben
+
+Vor der Content-Generierung und vor einem Umbau, in jedem Modus, nach den Regeln in
+`DOCS_COMMON.md`:
+
+1. "Bestehende Muster uebernehmen": Nachbarseiten und Kategorie-Karte lesen und das Muster kurz
+   nennen
+2. "Unterstuetzte Versionen": alle unterstützten Versionen aus CI-Matrix und Manifest bestimmen
+3. "Upgrade-Anleitungen": den Produktivbetrieb nur bei einem Anlass klären (Upgrade-Anleitung oder
+   Datenübernahme in README, CHANGELOG, bestehender Seite oder Code)
+
+Was offen bleibt (fehlende oder wegfallende Version, widersprüchliche Nachbarn, Produktivbetrieb),
+in einem AskUserQuestion-Aufruf zusammen fragen. Ist nichts offen, ohne Rückfrage weiter. Muster,
+Versionen und der Stand zum Produktivbetrieb (ohne Bestätigung: keine Upgrade-Anleitungen) gehen
+in jedem Lauf als Daten in den Prompt jedes Doku-Agents.
+
 ### 5. Execute Documentation Workflow
 
 Based on loaded templates:
@@ -167,6 +183,7 @@ Screenshots geliefert und die Prüfung ist bestanden, oder (b) der User hat **au
 dass die Seiten veröffentlicht werden sollen. Schweigen, bestandene Checks, ein fertiger Text oder
 nur ein Teil der Screenshots zählen nicht. Im Zweifel nachfragen. Die genaue Prüfung (keine offenen
 Marker, jede Bild-URL liefert ein Bild, fail-closed) steht im "Freigabe-Gate" in `DOCS_COMMON.md`.
+Offene Versionen (`Version offen [`, `Version pending [`, `_BADGE}`) blockieren jede Freigabe, auch die ausdrückliche.
 
 Wiedereinstieg, wenn der User später Screenshot-URLs liefert oder die Freigabe gibt (auch in einer
 neuen Sitzung):
@@ -190,8 +207,9 @@ oder das Markieren auslassen. Ein nie geprüfter Ref wird nie als verifiziert ei
 Nach dem Veröffentlichen, in dieser Reihenfolge: `updatedAt` mit `wikijs_get_page` lesen und den
 geprüften Ref mit `wikijs_mark_verified(..., pageUpdatedAt)` setzen (nur nach PASS oder vom User
 freigegebenem WARN im Source-Check, und nicht bei uncommittetem Projekt-Checkout), danach die
-Kategorie-Karte anlegen (erst jetzt, nie auf Draft-Seiten verlinken). Ohne die Markierung bleibt die
-Seite unverifiziert und wird beim nächsten Update wieder komplett geprüft.
+Kategorie-Karte anlegen (erst jetzt, nie auf Draft-Seiten verlinken). Davor die Kategorie-Seite und die
+Geschwisterkarten lesen, auch in einer neuen Sitzung ("Bestehende Muster uebernehmen"). Ohne die
+Markierung bleibt die Seite unverifiziert und wird beim nächsten Update wieder komplett geprüft.
 
 ## Quick Start
 
@@ -212,10 +230,11 @@ If user provides info like "/docs-wiki osTicket api-endpoints Qualitäts-Upgrade
 - If template not found: Output error, suggest checking template directory
 - If Wiki.js page not found (Update/Upgrade mode): Offer to create new page instead
 - If Wiki.js MCP not available: this blocks only the *publish* step, not the whole workflow —
-  still run Steps 4, 5, 5a and 5b in full (load templates, run the agents, produce complete DE + EN
-  content with all Enhanced Markdown features, screenshot suggestions with markers, the source-check
-  and the translation-check), then output that finished content as Markdown for manual
-  copy instead of calling wikijs_create_page/wikijs_update_page. Do not stop early or ask the user
-  to fix their MCP setup before continuing.
+  still run Steps 4, 4a, 5, 5a and 5b in full (load templates, determine the supported versions, run
+  the agents, produce complete DE + EN content with all Enhanced Markdown features, screenshot
+  suggestions with markers, the source-check and the translation-check), then output that finished
+  content as Markdown for manual copy instead of calling wikijs_create_page/wikijs_update_page. Say
+  that the neighbouring pages could not be read, so the content follows the templates only. Do not
+  stop early or ask the user to fix their MCP setup before continuing.
 - If the user delivers screenshot URLs that match no marker ID: ask which marker each belongs to,
   never guess an assignment and never build a CDN URL yourself (they are signed).

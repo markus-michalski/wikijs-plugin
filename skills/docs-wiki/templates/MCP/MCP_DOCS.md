@@ -10,7 +10,7 @@
 ## Badge-Vorlage
 
 ```markdown
-[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![CI](https://github.com/markus-michalski/{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Node.js](https://img.shields.io/badge/Node.js-18%2B-green.svg?logo=node.js)](https://nodejs.org) [![MCP](https://img.shields.io/badge/MCP-1.0-purple.svg)](https://modelcontextprotocol.io)
+[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![CI](https://github.com/markus-michalski/{REPO_NAME}/actions/workflows/ci.yml/badge.svg)](https://github.com/markus-michalski/{REPO_NAME}/actions) [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Node.js](https://img.shields.io/badge/Node.js-{NODE_BADGE}-green.svg?logo=node.js)](https://nodejs.org) [![MCP](https://img.shields.io/badge/MCP-Server-purple.svg)](https://modelcontextprotocol.io)
 ```
 
 ## Seiten-Struktur (Sektionen in dieser Reihenfolge)
@@ -53,7 +53,8 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 
 ### 6. Anforderungen
 - Tabelle: Anforderung | Version | Hinweise
-- Node.js 18+, npm/pnpm, Claude Desktop/CLI, externer Service
+- Node.js-Version laut Projekt ("Unterstuetzte Versionen" in DOCS_COMMON.md), npm/pnpm, Claude
+  Desktop/CLI, externer Service
 
 ### 7. Installation
 

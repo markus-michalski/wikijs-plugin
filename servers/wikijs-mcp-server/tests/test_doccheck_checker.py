@@ -927,6 +927,26 @@ def test_adjudication_can_only_answer_for_existing_findings(tmp_path):
     assert schemas[2]["properties"]["findings"]["items"]["properties"]["id"]["enum"] == ["F1", "F2"]
 
 
+def test_both_prompts_follow_the_rules_on_what_is_no_finding(tmp_path):
+    """The rules exempt some claims; neither the runs nor the adjudication may overrule that."""
+    world = World(tmp_path, names=("a",))
+    seen = []
+    reviewer = Reviewer(findings={file_of("a"): [file_of("a")]})
+
+    def ask(prompt, schema, cwd):
+        seen.append((" ".join(prompt.split()), (cwd / "spec.md").is_file()))
+        return reviewer(prompt, schema, cwd)
+
+    world.check(ask)
+
+    (first, _), (second, _), (adjudication, has_rules) = seen
+    for prompt in (first, second):
+        assert 'A claim that spec.md calls no finding ("keine Fundstelle") is not reported' in prompt
+        assert "does not lower the verdict" in prompt
+    assert has_rules
+    assert 'A finding about a claim that spec.md calls no finding ("keine Fundstelle") is "refuted"' in adjudication
+
+
 def test_a_target_that_misses_page_commits_never_verifies(tmp_path):
     world = World(tmp_path, names=("a",))
     git(world.repo, "checkout", "-q", "-b", "side")
