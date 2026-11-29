@@ -165,6 +165,32 @@ def test_claim_check_reports_missing_entries_in_lists_and_trees():
     assert "Verzeichnisbäume" in section
 
 
+def test_supported_versions_are_judged_by_ci_then_manifest():
+    """docs-wiki takes versions from the CI matrix and asks for what neither CI nor manifest
+    state. A check that only knew the manifest would fail those pages and undo the answer."""
+    section = " ".join(_section(_read(SKILL_MD), "### 1. Claim-Check", "### 1a. Inventar-Check").split())
+    order = ("**Unterstützte Versionen**", "Zuerst die CI-Matrix", "Dann das Manifest")
+    positions = [section.index(part) for part in order]
+    assert positions == sorted(positions)
+    for statement in (
+        "`.github/workflows/`, mit `include` und `exclude`",
+        "ist bestätigt, auch wenn `composer.json` oder `package.json` weiter gefasst sind",
+        "Deckt die Angabe auf der Seite eine getestete Version nicht ab, ist sie abweichend",
+        "Eine Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist abweichend",
+        "die das Manifest ausschließt, ist das ein `warn`",
+        "und ist **keine Fundstelle**",
+        "Sie ändert das Verdikt nicht und verhindert das Markieren nicht",
+        'unter "Nicht prüfbar"',
+        "eine Versionsprüfung im Quellcode), ist sie abweichend",
+    ):
+        assert statement in section
+
+
+def test_the_warn_verdict_leaves_those_versions_out():
+    verdict = " ".join(_section(_read(SKILL_MD), "### 6. Verdikt und Ausgabe", "## Quick Start").split())
+    assert "Ausgenommen sind die Versionsangaben, die Schritt 1 als keine Fundstelle einstuft" in verdict
+
+
 def _inventory_section() -> str:
     return _section(_read(SKILL_MD), "### 1a. Inventar-Check", "### 2. Verified Ref")
 
