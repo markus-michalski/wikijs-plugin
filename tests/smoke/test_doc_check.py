@@ -114,8 +114,8 @@ def test_no_run_starts_without_a_yes():
         "Vor jedem Start per AskUserQuestion fragen",
         "auch wenn der User das Projekt genannt oder die Prüfung verlangt hat",
         "Ohne ausdrückliche Zustimmung nicht starten",
-        "Lässt sich nicht nachfragen",
-        "den Lauf nicht starten, sondern den Befehl für das Terminal nennen",
+        "Gibt es das Werkzeug AskUserQuestion nicht",
+        "nicht um ein getipptes Ja bitten und nicht starten, sondern den Befehl für das Terminal nennen",
     )
     text = _command_skill()
     assert text.index("### 3. Zustimmung einholen") < text.index("### 4. Lauf starten")
@@ -136,10 +136,22 @@ def test_the_plan_shows_what_is_due_and_stops_when_nothing_is():
     )
 
 
+def test_the_offline_overview_is_not_passed_off_as_complete():
+    _says(
+        "der Überblick den lokalen Stand zeigt",
+        "ein fehlendes Projekt nicht heißt, dass nichts fällig ist",
+        "Wollte der User nur wissen, was fällig ist",
+        "im Hintergrund anbieten",
+        "sonst ist damit Schluss",
+    )
+    assert ["plan"] in _commands(), "the full plan with fetch"
+
+
 def test_the_run_goes_to_the_background_and_is_left_alone():
     _says(
         "`run_in_background: true`",
         "Das Kommando lässt nur einen Lauf gleichzeitig zu",
+        "das sagen und nicht erneut versuchen",
         "Nicht pollen",
         "nicht selbst neu starten",
     )

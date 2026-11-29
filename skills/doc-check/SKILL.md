@@ -47,6 +47,10 @@ Der Plan kostet keine Tokens.
   `"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan --project <name>`
 - Ist der Name unbekannt ("no wiki pages for project(s)"), den Überblick zeigen
 
+Beim Überblick immer dazusagen, dass der Überblick den lokalen Stand zeigt: Neue Commits und
+Releases, die noch nicht geholt wurden, fehlen darin, und ein fehlendes Projekt nicht heißt, dass
+nichts fällig ist.
+
 Mit `timeout: 600000` aufrufen. Bricht der Aufruf am Zeitlimit ab, ihn im Hintergrund wiederholen
 und auf die Benachrichtigung warten.
 
@@ -66,7 +70,10 @@ nicht als fällig. Die Liste "Pages without history" gilt für das ganze Wiki, a
 ### 2. Projekt wählen
 
 - Ist kein Projekt genannt, die Projekte mit fälligen Seiten nennen und fragen, welches geprüft
-  werden soll. Wollte der User nur wissen, was fällig ist, ist damit Schluss
+  werden soll
+- Wollte der User nur wissen, was fällig ist: den Plan mit aktuellem Stand für alle Projekte im
+  Hintergrund anbieten (`"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan`, er kann lange dauern),
+  sonst ist damit Schluss
 - Für das gewählte Projekt den Plan mit `--project` zeigen, falls noch nicht geschehen
 - Maßgeblich ist die Summenzeile dieses Plans. Bei "pages to check: 0" ist nichts fällig: das
   sagen und aufhören. Als aktuell geführte Seiten prüft auch `--recheck` nicht
@@ -88,9 +95,9 @@ verlangt hat. Die Frage nennt Projekt, Zahl der fälligen Seiten, Modell und Auf
 Ohne ausdrückliche Zustimmung nicht starten. Ein angekündigtes Doku-Update, ein neues Release oder
 eine Frage nach dem Stand sind keine Zustimmung.
 
-Lässt sich nicht nachfragen (nicht-interaktive Session wie `claude -p` oder SDK), den Lauf nicht
-starten, sondern den Befehl für das Terminal nennen. Solche Sessions beenden Hintergrundbefehle
-außerdem nach einer festen Zeit.
+Gibt es das Werkzeug AskUserQuestion nicht (nicht-interaktive Session), nicht um ein getipptes Ja
+bitten und nicht starten, sondern den Befehl für das Terminal nennen: den aus Schritt 4 mit dem
+vollständigen Pfad. Solche Sessions beenden Hintergrundbefehle außerdem nach einer festen Zeit.
 
 ### 4. Lauf starten
 
@@ -129,7 +136,7 @@ Nennen:
 |------|-----------|----------|
 | 0 | alle Prüfungen durchgelaufen | weiter mit Schritt 6 |
 | 1 | ein Projekt scheiterte, oder ein genanntes hat blockierte Seiten | je Projekt entscheiden, ob es vollständig geprüft ist |
-| 2 | Start nicht möglich (Zugangsdaten, Projektordner, Claude Code, Projektname, anderer Lauf aktiv) | Meldung nennen, nichts wiederholen |
+| 2 | Start nicht möglich (Zugangsdaten, Projektordner, Claude Code, Projektname, anderer Lauf aktiv, Sperre nicht möglich) | Meldung nennen, nichts wiederholen |
 | 130 | unterbrochen | derselbe Aufruf macht weiter |
 
 Ein Projekt ist vollständig geprüft, wenn die Ausgabe einen Bericht für es nennt, dieser Bericht

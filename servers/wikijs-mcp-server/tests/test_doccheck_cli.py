@@ -155,14 +155,43 @@ def test_run_checks_the_selected_projects(wired, selection, expected):
     assert wired.checked == expected
 
 
-def test_a_second_run_is_refused_before_it_does_anything(wired, capsys):
+def test_a_second_run_is_refused_before_it_does_anything(wired, monkeypatch, capsys):
+    reached = []
+
+    def make_client():
+        reached.append("wiki")
+        return wired.wiki
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+
     with lock.single_run(wired.reports / "run.lock"):
         assert wired.main("run", "--all") == 2
 
-    assert wired.checked == []
+    assert (wired.checked, reached) == ([], []), "not even the plan is read"
     assert "another doc-check run" in capsys.readouterr().err
     assert wired.main("run", "--all") == 0, "free again afterwards"
     assert wired.main("run", "--all") == 0, "and after a run of its own"
+
+
+def test_the_lock_is_held_while_the_plan_is_built(wired, monkeypatch):
+    def make_client():
+        with pytest.raises(lock.RunActive):
+            with lock.single_run(wired.reports / "run.lock"):
+                pass
+        return wired.wiki
+
+    monkeypatch.setattr(cli, "make_client", make_client)
+
+    assert wired.main("run", "--all") == 0
+
+
+def test_a_lock_that_cannot_be_taken_ends_the_run_with_its_reason(wired, capsys):
+    wired.reports.write_text("a file, not a folder", encoding="utf-8")
+
+    assert wired.main("run", "--all") == 2
+
+    assert "cannot lock" in capsys.readouterr().err
+    assert wired.checked == []
 
 
 def test_the_plan_works_while_a_run_is_active(wired):

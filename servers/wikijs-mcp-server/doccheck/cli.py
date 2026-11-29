@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         # Held from before the plan: another run must not change what it is based on.
         with lock.single_run(REPORT_ROOT / "run.lock"):
             return _execute(options)
-    except lock.RunActive as error:
+    except (lock.RunActive, lock.LockFailed) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
