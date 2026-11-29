@@ -10,19 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `docs-wiki` reads two neighbouring pages and the category cards before writing, states the pattern
-  (structure, number of links, version wording) and asks only when they contradict each other
-- `docs-wiki` writes upgrade and migration texts only after the user confirmed that an earlier
-  version is used in production
+- Nothing yet
 
 ### Changed
-- Documentation names every supported shop and PHP version, taken from the CI matrix and the
-  manifest; a missing upper bound is asked for once per run instead of writing "7.x". Without an
-  answer nothing is guessed, and a page with an open version is never published
-- `source-check` and `doc-check` judge supported versions by the CI matrix, then the manifest. A
-  version the manifest allows but neither of them proves is no longer a finding. Because the check
-  rules changed, answers stored by earlier `doc-check` runs no longer count and open pages are
-  checked again; reports and verified refs stay
+- Nothing yet
 
 ### Deprecated
 - Nothing yet
@@ -31,10 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- The `docs-wiki` templates no longer carry fixed versions in badges and requirements
+- Nothing yet
 
 ### Security
 - Nothing yet
+
+## [2.4.0] - 2026-11-29
+
+### Added
+- follow existing page patterns and name exact versions (#39)
 
 ## [2.3.0] - 2026-11-29
 
@@ -145,7 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.0.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.0.0
 [1.1.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.1.0
-[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.4.0...HEAD
 [1.2.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.0
 [1.2.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.1
 [1.2.2]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.2
@@ -159,3 +155,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [2.1.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.1.1
 [2.2.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.2.0
 [2.3.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.3.0
+[2.4.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.4.0
