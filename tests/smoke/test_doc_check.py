@@ -138,13 +138,19 @@ def test_the_plan_shows_what_is_due_and_stops_when_nothing_is():
 
 def test_the_offline_overview_is_not_passed_off_as_complete():
     _says(
-        "der Überblick den lokalen Stand zeigt",
-        "ein fehlendes Projekt nicht heißt, dass nichts fällig ist",
-        "Wollte der User nur wissen, was fällig ist",
-        "im Hintergrund anbieten",
-        "sonst ist damit Schluss",
+        "Beim Überblick immer dazusagen, dass der Überblick den lokalen Stand zeigt",
+        "ein fehlendes Projekt heißt nicht, dass nichts fällig ist",
     )
-    assert ["plan"] in _commands(), "the full plan with fetch"
+    choosing = _between(_command_skill(), "### 2. Projekt wählen", "### 3.")
+    question, check = choosing.index("Wollte der User nur wissen"), choosing.index("Soll geprüft werden")
+    assert question < check
+    for expected in (
+        "nicht nach einem Projekt fragen und keinen Plan für ein einzelnes Projekt anbieten",
+        "für alle Projekte im Hintergrund anbieten",
+        'doc-check" plan`',
+        "sonst ist damit Schluss",
+    ):
+        assert expected in choosing[question:check], expected
 
 
 def test_the_run_goes_to_the_background_and_is_left_alone():

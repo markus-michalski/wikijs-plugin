@@ -48,7 +48,7 @@ Der Plan kostet keine Tokens.
 - Ist der Name unbekannt ("no wiki pages for project(s)"), den Überblick zeigen
 
 Beim Überblick immer dazusagen, dass der Überblick den lokalen Stand zeigt: Neue Commits und
-Releases, die noch nicht geholt wurden, fehlen darin, und ein fehlendes Projekt nicht heißt, dass
+Releases, die noch nicht geholt wurden, fehlen darin, und ein fehlendes Projekt heißt nicht, dass
 nichts fällig ist.
 
 Mit `timeout: 600000` aufrufen. Bricht der Aufruf am Zeitlimit ab, ihn im Hintergrund wiederholen
@@ -69,11 +69,12 @@ nicht als fällig. Die Liste "Pages without history" gilt für das ganze Wiki, a
 
 ### 2. Projekt wählen
 
-- Ist kein Projekt genannt, die Projekte mit fälligen Seiten nennen und fragen, welches geprüft
-  werden soll
-- Wollte der User nur wissen, was fällig ist: den Plan mit aktuellem Stand für alle Projekte im
-  Hintergrund anbieten (`"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan`, er kann lange dauern),
-  sonst ist damit Schluss
+- Wollte der User nur wissen, was fällig ist, und hat kein Projekt genannt: nicht nach einem
+  Projekt fragen und keinen Plan für ein einzelnes Projekt anbieten. Stattdessen den Plan mit
+  aktuellem Stand für alle Projekte im Hintergrund anbieten
+  (`"${CLAUDE_PLUGIN_ROOT}/bin/doc-check" plan`, er kann lange dauern), sonst ist damit Schluss
+- Soll geprüft werden und ist kein Projekt genannt, die Projekte mit fälligen Seiten nennen und
+  fragen, welches geprüft werden soll
 - Für das gewählte Projekt den Plan mit `--project` zeigen, falls noch nicht geschehen
 - Maßgeblich ist die Summenzeile dieses Plans. Bei "pages to check: 0" ist nichts fällig: das
   sagen und aufhören. Als aktuell geführte Seiten prüft auch `--recheck` nicht
