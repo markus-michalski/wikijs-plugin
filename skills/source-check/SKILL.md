@@ -87,10 +87,12 @@ Fehler findet, die schon auf einer Seite stehen.
 sondern wie in `docs-wiki`:
 
 - Zuerst die CI-Matrix (`.github/workflows/`, mit `include` und `exclude`): Eine Version, gegen die
-  die Tests laufen, ist bestätigt, auch wenn `composer.json` oder `package.json` weiter gefasst sind.
-  Deckt die Angabe auf der Seite eine getestete Version nicht ab, ist sie abweichend
-- Dann das Manifest: Eine Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist abweichend.
-  Testet die CI eine Version, die das Manifest ausschließt, ist das ein `warn`
+  die Tests laufen und die das Manifest nicht ausschließt, ist bestätigt, auch wenn `composer.json`
+  oder `package.json` weiter gefasst sind. Deckt die Angabe auf der Seite eine getestete Version
+  nicht ab, die das Manifest nicht ausschließt, ist sie abweichend
+- Dann das Manifest: Eine ungetestete Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist
+  abweichend. Testet die CI eine Version, die das Manifest ausschließt, ist das ein `warn`, ob die
+  Seite sie nennt oder nicht
 - Eine Version, die in keiner CI-Matrix steht und die das Manifest zulässt oder zu der es nichts sagt
   (typisch: die Obergrenze 7.6 bei `^7.4`), kann der Code nicht belegen. Sie ist eine Angabe des
   Betreibers und ist **keine Fundstelle**: Sie ändert das Verdikt nicht und verhindert das Markieren

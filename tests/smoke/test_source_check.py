@@ -174,10 +174,12 @@ def test_supported_versions_are_judged_by_ci_then_manifest():
     assert positions == sorted(positions)
     for statement in (
         "`.github/workflows/`, mit `include` und `exclude`",
-        "ist bestätigt, auch wenn `composer.json` oder `package.json` weiter gefasst sind",
-        "Deckt die Angabe auf der Seite eine getestete Version nicht ab, ist sie abweichend",
-        "Eine Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist abweichend",
-        "die das Manifest ausschließt, ist das ein `warn`",
+        "auch wenn `composer.json` oder `package.json` weiter gefasst sind",
+        "die die Tests laufen und die das Manifest nicht ausschließt, ist bestätigt",
+        "eine getestete Version nicht ab, die das Manifest nicht ausschließt, ist sie abweichend",
+        "Eine ungetestete Version außerhalb des Constraints (`2.1.x` bei `^2.2`) ist abweichend",
+        "die das Manifest ausschließt, ist das ein `warn`, ob die Seite sie nennt oder nicht",
+        "Eine Version, die in keiner CI-Matrix steht und die das Manifest zulässt oder zu der es nichts sagt",
         "und ist **keine Fundstelle**",
         "Sie ändert das Verdikt nicht und verhindert das Markieren nicht",
         'unter "Nicht prüfbar"',
