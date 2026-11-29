@@ -26,7 +26,7 @@ von github.com) ist fuer Anonyme kaputt.
 ### Oeffentliches Repo
 
 ```markdown
-[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![License](https://img.shields.io/badge/license-{LIZENZ}-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Sylius](https://img.shields.io/badge/Sylius-2.x-FEA827.svg?logo=sylius)](https://sylius.com) [![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?logo=php)](https://www.php.net/)
+[![GitHub](https://img.shields.io/badge/GitHub-{REPO_NAME}-blue?logo=github)](https://github.com/markus-michalski/{REPO_NAME}) [![License](https://img.shields.io/badge/license-{LIZENZ}-blue.svg)](https://github.com/markus-michalski/{REPO_NAME}/blob/main/LICENSE) [![Sylius](https://img.shields.io/badge/Sylius-{SYLIUS_BADGE}-FEA827.svg?logo=sylius)](https://sylius.com) [![PHP](https://img.shields.io/badge/PHP-{PHP_BADGE}-777BB4.svg?logo=php)](https://www.php.net/)
 ```
 
 CI-Badge nur ergaenzen, wenn `.github/workflows/ci.yml` im Repo tatsaechlich existiert:
@@ -44,7 +44,7 @@ Composer + Packeton. Keine GitHub-, CI- oder verlinkten License-Badges. Die Lize
 ohne Link erscheinen, wenn sie fuer Leser relevant ist:
 
 ```markdown
-[![Sylius](https://img.shields.io/badge/Sylius-2.x-FEA827.svg?logo=sylius)](https://sylius.com) [![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4.svg?logo=php)](https://www.php.net/)
+[![Sylius](https://img.shields.io/badge/Sylius-{SYLIUS_BADGE}-FEA827.svg?logo=sylius)](https://sylius.com) [![PHP](https://img.shields.io/badge/PHP-{PHP_BADGE}-777BB4.svg?logo=php)](https://www.php.net/)
 ![License](https://img.shields.io/badge/license-{LIZENZ}-blue.svg)
 ```
 
@@ -88,7 +88,8 @@ Sektion "Inhaltsverzeichnis (manuell)" entfaellt, sie wird durch die Dokumentati
 
 ### 5. Anforderungen
 - Tabelle: Anforderung | Version | Hinweise
-- Sylius-Version (z.B. `^2.0`), PHP-Version, benoetigte PHP-Extensions
+- Sylius- und PHP-Versionen vollstaendig (z.B. "Sylius 2.2.x und 2.3.x", "PHP 8.3"), Herkunft und
+  Schreibweise: "Unterstuetzte Versionen" in DOCS_COMMON.md. Dazu benoetigte PHP-Extensions
 - Datenbank-Einschraenkung falls vorhanden (z.B. "MySQL/MariaDB Pflicht, Migrationen sind
   MySQL-DDL - PostgreSQL wird NICHT unterstuetzt") - nur dokumentieren, wenn das Plugin das
   tatsaechlich einschraenkt, nicht pauschal uebernehmen

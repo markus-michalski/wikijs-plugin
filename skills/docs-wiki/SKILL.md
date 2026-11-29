@@ -71,6 +71,20 @@ Read THREE files from `{base_directory}/templates/`:
 | Bash/Shell | `Bash/BASH_DOCS.md` |
 | Claude Agent | `Agent/AGENT_DOCS.md` |
 
+### 4a. Nachbarseiten, Versionen, Produktivbetrieb — vor dem Schreiben
+
+Vor der Content-Generierung, in jedem Modus, nach den Regeln in `DOCS_COMMON.md`:
+
+1. "Bestehende Muster uebernehmen": zwei Nachbarseiten und die Kategorie-Karte lesen und das Muster
+   kurz nennen
+2. "Unterstuetzte Versionen": alle unterstützten Versionen aus CI-Matrix und Manifest bestimmen
+3. "Upgrade- und Migrationstexte": den Produktivbetrieb nur klären, wenn README, CHANGELOG oder die
+   Seite Upgrade-Hinweise enthalten
+
+Was offen bleibt (fehlende Version, widersprüchliche Nachbarn, Produktivbetrieb), in einem
+AskUserQuestion-Aufruf zusammen fragen. Ist nichts offen, ohne Rückfrage weiter. Muster, Versionen
+und Antworten gehen als Daten in den Prompt jedes Doku-Agents.
+
 ### 5. Execute Documentation Workflow
 
 Based on loaded templates:
@@ -212,10 +226,11 @@ If user provides info like "/docs-wiki osTicket api-endpoints Qualitäts-Upgrade
 - If template not found: Output error, suggest checking template directory
 - If Wiki.js page not found (Update/Upgrade mode): Offer to create new page instead
 - If Wiki.js MCP not available: this blocks only the *publish* step, not the whole workflow —
-  still run Steps 4, 5, 5a and 5b in full (load templates, run the agents, produce complete DE + EN
-  content with all Enhanced Markdown features, screenshot suggestions with markers, the source-check
-  and the translation-check), then output that finished content as Markdown for manual
-  copy instead of calling wikijs_create_page/wikijs_update_page. Do not stop early or ask the user
-  to fix their MCP setup before continuing.
+  still run Steps 4, 4a, 5, 5a and 5b in full (load templates, determine the supported versions, run
+  the agents, produce complete DE + EN content with all Enhanced Markdown features, screenshot
+  suggestions with markers, the source-check and the translation-check), then output that finished
+  content as Markdown for manual copy instead of calling wikijs_create_page/wikijs_update_page. Say
+  that the neighbouring pages could not be read, so the content follows the templates only. Do not
+  stop early or ask the user to fix their MCP setup before continuing.
 - If the user delivers screenshot URLs that match no marker ID: ask which marker each belongs to,
   never guess an assignment and never build a CDN URL yourself (they are signed).
