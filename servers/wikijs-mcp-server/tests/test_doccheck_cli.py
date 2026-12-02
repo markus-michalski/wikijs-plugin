@@ -321,11 +321,11 @@ def test_model_effort_timeout_and_recheck_reach_the_check(wired):
     assert options["recheck"] is True
 
 
-def test_without_options_the_strongest_settings_apply(wired):
+def test_without_options_the_default_settings_apply(wired):
     wired.main("run", "--project", "a")
 
     (options,) = wired.options
-    assert options["settings"] == claude_run.Settings(model="fable", effort="max")
+    assert options["settings"] == claude_run.Settings(model="opus", effort="high")
     assert options["recheck"] is False
 
 
@@ -443,7 +443,7 @@ def test_a_whole_run_from_command_line_to_verified_page(monkeypatch, tmp_path):
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     assert len(calls) == 2
     for call in calls:
-        assert call["argv"][call["argv"].index("--model") + 1] == "fable"
+        assert call["argv"][call["argv"].index("--model") + 1] == "opus"
         assert not {"ANTHROPIC_API_KEY", "WIKIJS_API_TOKEN"} & set(call["env"])
         assert "pages/en/plugin/hub.md" in call["prompt"]
     (report,) = (tmp_path / "reports").glob("*/plugin.md")

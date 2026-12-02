@@ -32,8 +32,8 @@ def test_the_command_leaves_claude_only_read_access():
         assert flag in command
     assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
     assert command[command.index("--permission-mode") + 1] == "dontAsk"
-    assert command[command.index("--model") + 1] == "fable"
-    assert command[command.index("--effort") + 1] == "max"
+    assert command[command.index("--model") + 1] == "opus"
+    assert command[command.index("--effort") + 1] == "high"
     assert json.loads(command[command.index("--json-schema") + 1]) == {"type": "object"}
     for forbidden in ("--mcp-config", "--add-dir", "--allowedTools", "--dangerously-skip-permissions"):
         assert forbidden not in command

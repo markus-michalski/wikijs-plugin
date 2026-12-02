@@ -295,7 +295,7 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
 **Wie geprüft wird**
 
 - Zwei unabhängige `claude -p`-Läufe prüfen jede Seite vollständig (Schritt 1 und 1a), ein dritter
-  beurteilt ihre Fundstellen. Standard ist das Modell `fable` mit Aufwand `max`, änderbar über
+  beurteilt ihre Fundstellen. Standard ist das Modell `opus` mit Aufwand `high`, änderbar über
   `--model`, `--effort` und `--timeout` (Sekunden je Aufruf). Der Bericht nennt die genutzten Modelle.
 - Die Läufe dürfen nur lesen: einen frischen Klon des Projekts und die Seiten als Dateien. Verwendet
   wird das angemeldete Claude-Konto; API-Schlüssel, andere `ANTHROPIC_*`-Einstellungen und der

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- Nothing yet
+- doc-check and source-check now check with `opus` at effort `high` by default instead of `fable` at `max`, so a project fits into the usage limit; `--model fable --effort max` restores the old behaviour. Answers stored by earlier runs are checked again once.
 
 ### Deprecated
 - Nothing yet

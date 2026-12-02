@@ -170,6 +170,20 @@ def test_nothing_costly_happens_without_being_asked_for():
     )
 
 
+def test_the_documented_default_is_the_default_of_the_code(monkeypatch):
+    monkeypatch.syspath_prepend(str(SERVER))
+    from doccheck import claude_run
+
+    settings = claude_run.Settings()
+    _says(
+        f"prüft `{settings.model}` mit Aufwand `{settings.effort}`",
+        f"`{settings.model}` mit `{settings.effort}`), dass der Lauf",
+    )
+    assert f"Standard ist das Modell `{settings.model}` mit Aufwand `{settings.effort}`" in " ".join(
+        SKILL.split()
+    )
+
+
 def test_every_exit_code_leads_somewhere():
     _says(
         "| 0 | alle Prüfungen durchgelaufen | weiter mit Schritt 6 |",
