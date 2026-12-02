@@ -909,6 +909,7 @@ def test_report_and_answers_name_the_models_and_the_effort(tmp_path):
     result = world.check(ask)
 
     assert "claude-fable-5-2" in report(result) and "high" in report(result)
+    assert f"Prüfer: {claude_run.Settings().model}, Aufwand high" in report(result)
     saved = json.loads(result.report.with_suffix(".runs.json").read_text(encoding="utf-8"))
     assert {(tuple(e["models"]), e["effort"]) for e in saved} == {(("claude-fable-5-2",), "high")}
 
