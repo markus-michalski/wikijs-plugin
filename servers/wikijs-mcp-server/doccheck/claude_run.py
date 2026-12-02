@@ -41,10 +41,11 @@ class Reply(dict[str, Any]):
 
 @dataclass(frozen=True)
 class Settings:
-    """The strongest model at the highest effort: a wrong verdict costs more than a call."""
+    """Opus at high effort: a verdict needs a strong model, but Fable at max effort uses up
+    the subscription limit before a single project is through."""
 
-    model: str = "fable"
-    effort: str = "max"
+    model: str = "opus"
+    effort: str = "high"
     timeout: int = 7200
 
 

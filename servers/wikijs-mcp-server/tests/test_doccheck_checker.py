@@ -211,7 +211,7 @@ def test_changed_inputs_are_checked_again(tmp_path, change):
         commit(world.repo, "src/app.txt", "two")
         git(world.repo, "tag", "v1.1.0")
     elif change == "settings":
-        options["settings"] = claude_run.Settings(model="opus")
+        options["settings"] = claude_run.Settings(model="fable")
     else:
         options["recheck"] = True
     second = Reviewer()
@@ -823,7 +823,7 @@ def test_every_answer_is_on_disk_before_the_next_call(tmp_path):
     assert saved == [0, 1]
 
 
-def test_the_batch_size_and_timeout_fit_runs_at_maximum_effort():
+def test_the_batch_size_and_timeout_fit_the_default_runs():
     assert checker.PATHS_PER_RUN == 6
     assert claude_run.Settings().timeout == 7200
 
@@ -908,9 +908,9 @@ def test_report_and_answers_name_the_models_and_the_effort(tmp_path):
 
     result = world.check(ask)
 
-    assert "claude-fable-5-2" in report(result) and "max" in report(result)
+    assert "claude-fable-5-2" in report(result) and "high" in report(result)
     saved = json.loads(result.report.with_suffix(".runs.json").read_text(encoding="utf-8"))
-    assert {(tuple(e["models"]), e["effort"]) for e in saved} == {(("claude-fable-5-2",), "max")}
+    assert {(tuple(e["models"]), e["effort"]) for e in saved} == {(("claude-fable-5-2",), "high")}
 
 
 def test_adjudication_can_only_answer_for_existing_findings(tmp_path):

@@ -85,13 +85,13 @@ Optionen:
 - `--all` nur, wenn der User ausdrücklich alle Projekte verlangt. Der Lauf dauert dann sehr lange
   und braucht viel vom Nutzungslimit
 - `--recheck`, `--model`, `--effort` und `--timeout` nur auf ausdrücklichen Wunsch. Ohne Angabe
-  prüft das stärkste Modell mit höchstem Aufwand
+  prüft `opus` mit Aufwand `high`
 
 ### 3. Zustimmung einholen
 
 Vor jedem Start per AskUserQuestion fragen, auch wenn der User das Projekt genannt oder die Prüfung
 verlangt hat. Die Frage nennt Projekt, Zahl der fälligen Seiten, Modell und Aufwand (ohne Angabe
-`fable` mit `max`), dass der Lauf Minuten bis Stunden dauert und vom Nutzungslimit zehrt.
+`opus` mit `high`), dass der Lauf Minuten bis Stunden dauert und vom Nutzungslimit zehrt.
 
 Ohne ausdrückliche Zustimmung nicht starten. Ein angekündigtes Doku-Update, ein neues Release oder
 eine Frage nach dem Stand sind keine Zustimmung.
