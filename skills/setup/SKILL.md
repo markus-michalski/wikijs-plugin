@@ -101,12 +101,15 @@ Use `<PY>` — the same interpreter resolved in Step 0, not a hardcoded
 
 ### Step 4: Sync Dependencies (always)
 
-Always run this, even if venv already existed. `pip` is idempotent and fast
-on a warm cache. This ensures new deps added in later releases are never
-silently skipped.
+Always run this, even if venv already existed. This ensures new deps added in
+later releases are never silently skipped. `--upgrade --upgrade-strategy eager`
+also refreshes **indirect** dependencies that are already installed to their
+current compatible versions — a plain `pip install -r` leaves them untouched,
+and `--upgrade` alone only upgrades the packages listed in `requirements.txt`,
+not what they pull in.
 
-- POSIX: `~/.wikijs-plugin/venv/bin/pip install -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt -q`
-- Windows: `& "$env:USERPROFILE\.wikijs-plugin\venv\Scripts\pip.exe" install -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt -q`
+- POSIX: `~/.wikijs-plugin/venv/bin/pip install --upgrade --upgrade-strategy eager -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt -q`
+- Windows: `& "$env:USERPROFILE\.wikijs-plugin\venv\Scripts\pip.exe" install --upgrade --upgrade-strategy eager -r ${CLAUDE_PLUGIN_ROOT}/requirements.txt -q`
 
 ### Step 5: Copy .env Template (if missing)
 
@@ -163,6 +166,11 @@ Setup abgeschlossen:
 
 Starte Claude Code neu, damit der MCP Server geladen wird.
 ```
+
+**After updating the plugin, run `/wikijs-plugin:setup` again.** The dependency
+sync (Step 4) uses an eager upgrade, so re-running it is how an existing
+environment picks up refreshed indirect dependencies — including security
+fixes — that a fresh install would already have.
 
 ## Error Handling
 
