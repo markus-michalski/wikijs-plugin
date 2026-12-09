@@ -128,6 +128,40 @@ def test_requirements_split_runtime_from_dev_tooling():
     assert "requirements.txt" in dev_content
 
 
+def test_dev_requirements_include_dependency_auditor():
+    """CI audits dependencies with pip-audit, so it must be available as a
+    dev dependency (see issue #42)."""
+    dev_content = REQUIREMENTS_DEV.read_text(encoding="utf-8")
+    assert "pip-audit" in dev_content, "pip-audit must be in requirements-dev.txt"
+
+
+def test_setup_skill_syncs_indirect_dependencies_eagerly():
+    """A plain `pip install -r` never upgrades an indirect dependency that is
+    already installed, so existing environments keep stale transitive deps
+    (issue #42). The dependency sync step must use the eager upgrade strategy;
+    the --upgrade flag alone only touches the listed packages."""
+    body = SETUP_SKILL.read_text(encoding="utf-8")
+    sync_lines = [
+        line for line in body.splitlines()
+        if "pip" in line and "install" in line and "requirements.txt" in line
+    ]
+    assert len(sync_lines) >= 2, "expected a POSIX and a Windows dependency sync command"
+    for line in sync_lines:
+        assert "--upgrade --upgrade-strategy eager" in line, (
+            f"dependency sync command must use the eager upgrade: {line.strip()}"
+        )
+
+
+def test_setup_skill_tells_existing_users_to_resync_after_update():
+    """Existing environments only pick up refreshed indirect dependencies when
+    setup is run again after a plugin update — the skill output must say so
+    (issue #42, acceptance criterion 3)."""
+    body = SETUP_SKILL.read_text(encoding="utf-8").lower()
+    assert "after updating the plugin" in body, (
+        "setup skill must tell existing users to re-run setup after updating the plugin"
+    )
+
+
 def test_no_missing_encoding_on_file_io_in_server():
     """Static scan: Path.open()/open()/write_text()/read_text() calls in the
     server source must pass encoding= explicitly — without it, Windows falls
