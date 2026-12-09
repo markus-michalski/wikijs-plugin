@@ -59,9 +59,6 @@ def test_the_command_has_a_skill_of_its_own():
     assert "user-invocable: true" in text
     assert 'argument-hint: "[projekt]"' in text
     assert "/doc-check" in text
-    routing = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    (row,) = [line for line in routing.splitlines() if '"doc-check"' in line]
-    assert "`/wikijs-plugin:doc-check`" in row
 
 
 def test_the_description_tells_the_checks_apart_and_promises_a_question():

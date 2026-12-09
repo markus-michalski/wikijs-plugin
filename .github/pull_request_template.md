@@ -32,7 +32,6 @@
 
 ### Documentation
 
-- [ ] I have updated `CLAUDE.md` if workflow rules changed
 - [ ] I have updated `README.md` if user-facing behavior changed
 - [ ] I have added/updated `SKILL.md` if a skill was added or changed
 

@@ -9,7 +9,6 @@ SKILL = ROOT / "skills" / "docs-wiki" / "SKILL.md"
 TEMPLATES = ROOT / "skills" / "docs-wiki" / "templates"
 COMMON = TEMPLATES / "DOCS_COMMON.md"
 SCREENSHOTS = TEMPLATES / "SCREENSHOTS.md"
-CLAUDE_MD = ROOT / "CLAUDE.md"
 
 
 def _read(path: Path) -> str:
@@ -121,9 +120,3 @@ def test_update_and_upgrade_stay_live():
     assert "Update und Qualitaets-Upgrade** bleiben unveraendert" in section
     assert "nie auf Draft" in section
     assert "bereits live stehenden Inhalt" in section, "Umbau: Unterseiten mit Bestandsinhalt nie als Draft"
-
-
-def test_claude_md_routes_and_lists_smoke_test():
-    text = _read(CLAUDE_MD)
-    assert "tests/smoke/test_screenshots.py" in text
-    assert "Screenshot" in text
