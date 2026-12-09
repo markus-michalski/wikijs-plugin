@@ -355,3 +355,36 @@ def test_docs_wiki_fallback_without_mcp_still_runs_source_check():
 
 def test_docs_wiki_offers_baseline_mode():
     assert "Baseline" in _read(DOCS_WIKI_SKILL)
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_claim_check_reads_a_truncated_page_in_full_with_its_own_locale():
+    """#40: a page over the read limit comes back truncated. The claim check must
+    re-read it full, with the page's own locale, before it compares anything."""
+    rule = _flat(_section(_read(SKILL_MD), "### 1. Claim-Check", "### 1a."))
+    assert "truncated: true" in rule
+    assert "full=true" in rule
+    assert "locale" in rule
+
+
+def test_a_partially_read_page_is_never_marked_verified():
+    skill = _read(SKILL_MD)
+    mark = _flat(_section(skill, "### 2. Verified Ref", "### 3."))
+    assert "truncated: true" in mark and "nicht markiert" in mark
+    update = _flat(_section(skill, "### 3. Update aus dem Diff", "### 4."))
+    assert "vollständig gelesen" in update
+
+
+def test_baseline_hands_only_fully_read_pages_to_the_subagent_and_marks_only_those():
+    baseline = _flat(_section(_read(SKILL_MD), "### 4. Baseline-Lauf", "#### Unbeaufsichtigter Prüflauf"))
+    assert "`truncated: true`" in baseline
+    assert "full=true" in baseline
+    assert "nicht für eine Seite, die nicht vollständig gelesen wurde" in baseline
+
+
+def test_inventory_comparison_points_to_the_full_read_rule():
+    inventory = _flat(_section(_read(SKILL_MD), "### 1a. Inventar-Check", "### 2. Verified Ref"))
+    assert "„Nur vollständig gelesene Seiten“ aus Schritt 1" in inventory

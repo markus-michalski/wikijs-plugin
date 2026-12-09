@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 from tools.client import WikiJsClient, WikiJsError, path_hash
-from tools.validation import CHARACTER_LIMIT
+from tools.validation import CHARACTER_LIMIT, TRUNCATION_MARKER
 
 SITE_ID = "40a75b1e-4ef8-44fe-9d65-92d7b0e243df"
 PAGE_ID = "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"
@@ -510,3 +510,72 @@ class TestRenderPage:
         client, _ = make_client({self.route: httpx.Response(503, json={"message": "Puppeteer extension missing"})})
         with pytest.raises(WikiJsError, match="Puppeteer"):
             client.render_page(PAGE_ID)
+
+
+class TestTruncationFlags:
+    """A cut read is flagged so callers can tell a short page from a truncated
+    one, and a full read is never cut — the guard the update path relies on (#40)."""
+
+    def test_truncated_read_by_id_sets_flag_and_original_length(self):
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == CHARACTER_LIMIT + 500
+        assert len(result["content"]) < len(long_content)
+
+    def test_full_read_by_id_is_untruncated_and_unflagged(self):
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID, full=True)
+        assert result["content"] == long_content
+        assert not result.get("truncated")
+
+    def test_short_page_is_not_flagged(self):
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": "short"}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID)
+        assert "truncated" not in result
+
+    def test_truncated_read_by_path_sets_flags_and_marker(self):
+        h = path_hash("some/path")
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "some/path", "title": "S", "locale": "de-DE", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{h}": page})
+        result = client.get_page_by_path("some/path", "de-DE")
+        assert result["truncated"] is True
+        assert result["originalLength"] == CHARACTER_LIMIT + 500
+        assert TRUNCATION_MARKER in result["content"]
+
+    def test_full_read_by_path_is_untruncated(self):
+        h = path_hash("some/path")
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "some/path", "title": "S", "locale": "en", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{h}": page})
+        result = client.get_page_by_path("some/path", "en", full=True)
+        assert result["content"] == long_content
+        assert not result.get("truncated")
+
+    def test_notice_names_the_exact_path_and_locale_to_re_read(self):
+        """DE and EN pages often share a path; a hint without the locale would send
+        the caller to the wrong language's page."""
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "mcp/big", "title": "A", "locale": "de-DE", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        content = client.get_page_by_id(PAGE_ID)["content"]
+        assert 'path="mcp/big"' in content
+        assert 'locale="de-DE"' in content
+
+    def test_truncated_version_carries_flags_marker_and_a_version_specific_notice(self):
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        version = {"id": "v1", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}/history/v1": version})
+        result = client.get_version(PAGE_ID, "v1")
+        assert result["truncated"] is True
+        assert result["originalLength"] == CHARACTER_LIMIT + 500
+        assert TRUNCATION_MARKER in result["content"]
+        # Re-reading the current page would not give this version: the notice says so.
+        assert "full=true" not in result["content"]
+        assert "Wiki.js UI" in result["content"]

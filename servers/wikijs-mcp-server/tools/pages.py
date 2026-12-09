@@ -7,8 +7,10 @@ from typing import Any
 from . import history
 from .client import WikiJsClient, WikiJsError
 from .validation import (
+    CHARACTER_LIMIT,
     CONTENT_SHRINK_GUARD_MIN_OLD_LEN,
     CONTENT_SHRINK_GUARD_RATIO,
+    CONTENT_TAIL_GUARD_CHARS,
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
     validate_content,
@@ -196,7 +198,7 @@ def get_page(
     locale: str = "en",
     full: bool = False,
 ) -> dict[str, Any]:
-    """`full` returns untruncated content; it needs `path`."""
+    """`full` returns the content untruncated, by id or by path."""
     locale = validate_locale(locale)
     if page_id is not None:
         page_id = validate_page_id(page_id)
@@ -205,12 +207,14 @@ def get_page(
     if page_id is None and path is None:
         raise ValueError('Either "id" or "path" must be provided')
 
-    if full:
-        if page_id is not None or path is None:
-            raise ValueError('"full" needs "path"')
-        page = client.get_page_by_path(path, locale, full=True)
+    if page_id is not None:
+        page = client.get_page_by_id(page_id, full=True) if full else client.get_page_by_id(page_id)
     else:
-        page = client.get_page_by_id(page_id) if page_id is not None else client.get_page_by_path(path, locale)  # type: ignore[arg-type]
+        page = (
+            client.get_page_by_path(path, locale, full=True)  # type: ignore[arg-type]
+            if full
+            else client.get_page_by_path(path, locale)  # type: ignore[arg-type]
+        )
     if not page:
         suffix = f" at path: {path}" if path else f" with ID: {page_id}"
         raise ValueError(f"Page not found{suffix}")
@@ -228,6 +232,11 @@ def get_page(
         "localeRelations": page.get("localeRelations") or [],
         "createdAt": page.get("createdAt"),
         "updatedAt": page.get("updatedAt"),
+        # True when content over the read limit was cut (#40). A truncated read
+        # must be re-fetched with full=true before it is edited or verified; it
+        # must never be written back (validate_content refuses it).
+        "truncated": bool(page.get("truncated")),
+        "originalLength": page.get("originalLength"),
     }
 
 
@@ -311,6 +320,7 @@ def _guard_against_content_shrink(*, new_content: str, old_content: str, confirm
     if old_len < CONTENT_SHRINK_GUARD_MIN_OLD_LEN:
         return
     if len(new_content) >= old_len * CONTENT_SHRINK_GUARD_RATIO:
+        _guard_against_lost_tail(new_content=new_content, old_content=old_content)
         return
     raise ValueError(
         f"Refusing update: new content ({len(new_content)} chars) is less than "
@@ -321,6 +331,57 @@ def _guard_against_content_shrink(*, new_content: str, old_content: str, confirm
         # MCP-facing parameter name (camelCase), not the Python kwarg below —
         # this text goes back to the calling LLM as the tool error result.
         "with confirmContentShrink=true."
+    )
+
+
+def _guard_against_lost_tail(*, new_content: str, old_content: str) -> None:
+    """Refuse a shorter rewrite of a page over the read limit that lost its ending.
+
+    A page that large is only ever read cut off at its end. If the caller drops the
+    notice and writes that copy back, the 50 % ratio check cannot see it for pages
+    under twice the limit (100k of 150k is 67 %). A genuine edit keeps the ending of
+    the page, a cut copy never has it.
+    """
+    old_len = len(old_content)
+    if old_len <= CHARACTER_LIMIT or len(new_content) >= old_len:
+        return
+    tail = old_content.rstrip()[-CONTENT_TAIL_GUARD_CHARS:]
+    if tail in new_content:
+        return
+    raise ValueError(
+        f"Refusing update: the page is {old_len} chars, above the read limit of "
+        f"{CHARACTER_LIMIT}, and the new content ({len(new_content)} chars) is shorter and "
+        "no longer ends like the current page. That looks like a truncated read written "
+        "back without its notice. Re-read the whole page with "
+        "wikijs_get_page(full=true, path=..., locale=...) and edit that text. If you "
+        "really mean to cut the end of the page, retry with confirmContentShrink=true."
+    )
+
+
+def _guard_against_stale_update(*, expected: str, current: str | None) -> None:
+    """Refuse an update when the page changed since the caller read it (#41).
+
+    `expected` is the updatedAt the caller saw (from wikijs_get_page or from the
+    result of its own earlier write); `current` is the page's updatedAt now. They
+    differ when someone edited the page in between — wikijs_update_page's content
+    REPLACES the whole page, so proceeding would overwrite that edit with no
+    signal. The strings are compared exactly as the API returned them, no time
+    parsing. When the page carries no updatedAt the guard cannot do its job, so it
+    refuses rather than silently switching itself off.
+    """
+    if current is None:
+        raise ValueError(
+            "Refusing update: expectedUpdatedAt was given but the page returned no "
+            "updatedAt, so the check cannot verify anything. Retry without "
+            "expectedUpdatedAt to overwrite regardless."
+        )
+    if expected == current:
+        return
+    raise ValueError(
+        f"Refusing update: the page changed since you read it (expectedUpdatedAt "
+        f"{expected!r}, current updatedAt {current!r}). Someone edited it in the "
+        "meantime. Re-read it with wikijs_get_page (full=true, path, locale for a page "
+        "over 100,000 characters), redo your change on the current content, then retry."
     )
 
 
@@ -339,9 +400,12 @@ def update_page(
     source_ref: str = "",
     summary: str = "",
     confirm_content_shrink: bool = False,
+    expected_updated_at: str | None = None,
     locale_relations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     locale = validate_locale(locale)
+    # An empty string means "not given" (an LLM may pass "" for no value).
+    expected_updated_at = (expected_updated_at or "").strip() or None
     if page_id is not None:
         page_id = validate_page_id(page_id)
     if path is not None:
@@ -362,8 +426,20 @@ def update_page(
     resolved_id = page_id
     current_page: dict[str, Any] | None = None
 
+    # Wiki.js 3 updates are partial (PATCH): title/description/tags need no
+    # fetch-and-resend. The current page is fetched only to guard against an
+    # accidental content overwrite (compared untruncated, full=True, #40) or a
+    # concurrent edit (expectedUpdatedAt, #41). A metadata-only update with
+    # neither guard needs no fetch at all.
+    need_full = content is not None
+    need_current = need_full or expected_updated_at is not None
+
     if resolved_id is None and path is not None:
-        current_page = client.get_page_by_path(path, locale)
+        current_page = (
+            client.get_page_by_path(path, locale, full=True)
+            if need_full
+            else client.get_page_by_path(path, locale)
+        )
         if not current_page:
             raise ValueError(f"Page not found at path: {path}")
         resolved_id = current_page["id"]
@@ -371,20 +447,23 @@ def update_page(
     if resolved_id is None:
         raise ValueError("Could not resolve page ID")
 
-    # Wiki.js 3 updates are partial (PATCH): only the fields passed are sent and
-    # changed, so title/description/tags need no fetch-and-resend. The current
-    # page is only needed to guard against an accidental content overwrite.
+    if need_current and current_page is None:
+        current_page = client.get_page_by_id(resolved_id, full=need_full)
+        if not current_page:
+            raise ValueError(f"Page not found with ID: {resolved_id}")
+
+    if expected_updated_at is not None and current_page is not None:
+        _guard_against_stale_update(
+            expected=expected_updated_at, current=current_page.get("updatedAt")
+        )
+
     if content is not None:
-        if current_page is None:
-            current_page = client.get_page_by_id(resolved_id)
-            if not current_page:
-                raise ValueError(f"Page not found with ID: {resolved_id}")
         _guard_against_content_shrink(
             new_content=content,
             # "" (not missing) if the API response ever omits the field —
             # treated as an empty page, so the guard fails open rather than
             # blocking on data it can't actually compare.
-            old_content=current_page.get("content") or "",
+            old_content=(current_page or {}).get("content") or "",
             confirmed=confirm_content_shrink,
         )
 
@@ -602,13 +681,27 @@ def get_page_version(
     if not version:
         raise ValueError(f"Version not found: {version_id}")
     meta = version.get("meta") or {}
-    return {
+    truncated = bool(version.get("truncated"))
+    result: dict[str, Any] = {
         **_version_summary(version),
         "content": version.get("content"),
         "description": meta.get("description"),
         "tags": meta.get("tags") or [],
         "publishState": meta.get("publishState"),
+        "truncated": truncated,
+        "originalLength": version.get("originalLength"),
     }
+    if truncated:
+        # The content is cut and carries the truncation marker, so update_page
+        # would refuse it — rolling such a version back through the tools cannot
+        # work. Say so plainly rather than hand back a body that silently fails
+        # the write (#40, rollback criterion).
+        result["note"] = (
+            "This version is larger than the read limit and is shown truncated. "
+            "It cannot be rolled back through wikijs_update_page (the truncated text "
+            "would be refused). Restore it from the Wiki.js UI instead."
+        )
+    return result
 
 
 def list_deleted_pages(client: WikiJsClient, *, locale: str = "en") -> dict[str, Any]:

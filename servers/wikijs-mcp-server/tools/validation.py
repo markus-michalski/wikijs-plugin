@@ -6,6 +6,13 @@ import re
 # Maximum response size in characters to prevent overwhelming LLM context
 CHARACTER_LIMIT = 100_000
 
+# Sentinel the client appends when it cuts a read over CHARACTER_LIMIT. It is
+# detected again on every write (validate_content) so a truncated read is never
+# stored back over the full page, and in a read response via the `truncated`
+# flag. Named with the plugin and no spaces so it is extremely unlikely to occur
+# verbatim in genuine page content.
+TRUNCATION_MARKER = "[wikijs-plugin:content-truncated]"
+
 # Maximum content size in characters for write operations
 MAX_CONTENT_SIZE = 500_000
 
@@ -23,6 +30,11 @@ CONTENT_SHRINK_GUARD_MIN_OLD_LEN = 200
 # New content shorter than this fraction of the old content's length is
 # treated as a likely accidental overwrite and blocked without confirmation.
 CONTENT_SHRINK_GUARD_RATIO = 0.5
+
+# A page over CHARACTER_LIMIT is only ever read cut off at its end. A rewrite
+# that is shorter than the page and no longer contains its last N characters
+# looks like such a cut copy whose notice was dropped, and needs confirmation.
+CONTENT_TAIL_GUARD_CHARS = 200
 
 _LOCALE_RE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
 _PAGE_ID_RE = re.compile(
@@ -64,9 +76,27 @@ def validate_tags(tags: list[str]) -> list[str]:
 
 
 def validate_content(content: str) -> str:
-    """Validate page content (Markdown or HTML)."""
+    """Validate page content (Markdown or HTML).
+
+    Also refuses content that still carries the TRUNCATION_MARKER: that text is a
+    truncated read of a large page, and writing it back would overwrite the rest
+    of the page with the shortened copy (the data loss this guards against).
+    The test is a plain substring match, so the marker is reserved: a page that
+    only quotes it must break the string up. That limitation is deliberate, a
+    narrower match could be defeated by a slightly edited notice.
+    """
     if not (1 <= len(content) <= MAX_CONTENT_SIZE):
         raise ValueError(f"Content must not exceed {MAX_CONTENT_SIZE} characters")
+    if TRUNCATION_MARKER in content:
+        raise ValueError(
+            "Refusing to write content that still carries the truncation marker "
+            f"{TRUNCATION_MARKER}. This is a truncated read of a large page; writing "
+            "it back would overwrite the rest of the page with the shortened copy. "
+            "Re-read the whole page with wikijs_get_page(full=true, path=..., locale=...) "
+            "(the same path AND locale as the page you are writing) and send the complete "
+            "content. If a page really has to quote the marker text, break it up when "
+            "writing it (for example with a space), the marker is reserved."
+        )
     return content
 
 

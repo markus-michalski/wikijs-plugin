@@ -9,12 +9,16 @@ from __future__ import annotations
 import sqlite3
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from tools import history, pages
+from tools.client import WikiJsClient
+from tools.validation import CHARACTER_LIMIT, TRUNCATION_MARKER
 
 PID = "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"
 NEW_PID = "7c1f2a9e-5b34-4c0a-9d41-0e6a8b2f3d10"
 MISSING_PID = "00000000-0000-4000-8000-000000000000"
+SITE_ID = "40a75b1e-4ef8-44fe-9d65-92d7b0e243df"
 
 
 def make_client(**overrides) -> MagicMock:
@@ -731,3 +735,318 @@ class TestListTagsFilter:
     def test_limit_is_validated(self):
         with pytest.raises(ValueError):
             pages.list_tags(make_client(), limit=0)
+
+
+class TestUpdatePageLargeContentRoundTrip:
+    """#40: a large page read truncated and written back must not store the
+    shortened copy over the full page. Two independent defences:
+    the marker rejection, and the shrink guard comparing untruncated lengths."""
+
+    def test_writing_back_a_truncated_read_is_rejected(self):
+        client = make_client()
+        truncated_read = "x" * 100 + f"\n\n{TRUNCATION_MARKER} notice"
+        # confirm_content_shrink isolates the marker rejection from the shrink guard.
+        with pytest.raises(ValueError, match="truncation marker"):
+            pages.update_page(client, page_id=PID, content=truncated_read, confirm_content_shrink=True)
+        client.update_page.assert_not_called()
+
+    def test_shrink_guard_compares_against_untruncated_content(self):
+        """The exact data-loss scenario: a 400k page, a ~100k rewrite. It must be
+        blocked — far less than half the real length — even though a truncated
+        read of that page is itself only ~100k."""
+        full_page = {
+            "id": PID, "path": "test/page", "title": "T",
+            "content": "y" * (CHARACTER_LIMIT * 4), "locale": "en",
+        }
+        client = make_client(get_page_by_id=MagicMock(return_value=full_page))
+        new_content = "z" * (CHARACTER_LIMIT - 10)  # ~100k, no marker, < 50% of 400k
+        with pytest.raises(ValueError, match="Refusing update"):
+            pages.update_page(client, page_id=PID, content=new_content)
+        client.update_page.assert_not_called()
+
+    def test_guard_fetches_untruncated_page(self):
+        full_page = {"id": PID, "path": "test/page", "title": "T", "content": "y" * 500, "locale": "en"}
+        client = make_client(get_page_by_id=MagicMock(return_value=full_page))
+        pages.update_page(client, page_id=PID, content="y" * 480)
+        client.get_page_by_id.assert_called_with(PID, full=True)
+
+    def test_guard_fetches_untruncated_page_when_resolved_by_path(self):
+        full_page = {"id": PID, "path": "test/page", "title": "T", "content": "y" * 500, "locale": "en"}
+        client = make_client(get_page_by_path=MagicMock(return_value=full_page))
+        pages.update_page(client, path="test/page", locale="en", content="y" * 480)
+        client.get_page_by_path.assert_called_with("test/page", "en", full=True)
+
+
+class TestLargePageRealClientRoundTrip:
+    """End-to-end over a real WikiJsClient + MockTransport (no MagicMock): the
+    exact #40 repro — read a 400k page (served cut), change one char, write it
+    back — must be refused, and no PATCH must reach Wiki.js."""
+
+    def _client(self, content: str) -> tuple[WikiJsClient, list[httpx.Request]]:
+        page = {
+            "id": PID, "path": "big/page", "title": "Big", "locale": "en",
+            "content": content, "updatedAt": "2026-12-09T10:00:00.000Z",
+        }
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            if request.method == "GET" and "/pages/" in request.url.path:
+                return httpx.Response(200, json=page)
+            if request.method == "PATCH":
+                return httpx.Response(200, json={"ok": True})
+            return httpx.Response(404, json={"message": "no route"})
+
+        client = WikiJsClient(
+            "https://wiki.example.com", "t",
+            transport=httpx.MockTransport(handler), site_id=SITE_ID,
+        )
+        return client, seen
+
+    @staticmethod
+    def _patched(seen: list[httpx.Request]) -> bool:
+        return any(r.method == "PATCH" for r in seen)
+
+    def test_reading_then_writing_back_a_large_page_is_refused(self):
+        client, seen = self._client("A" * (CHARACTER_LIMIT * 4))
+
+        read = pages.get_page(client, page_id=PID)
+        assert read["truncated"] is True
+        assert read["originalLength"] == CHARACTER_LIMIT * 4
+
+        edited = read["content"] + "!"  # "change one char", marker still present
+        with pytest.raises(ValueError, match="truncation marker"):
+            pages.update_page(client, page_id=PID, content=edited, confirm_content_shrink=True)
+
+        assert not self._patched(seen)
+
+    def test_marker_stripped_copy_of_a_huge_page_hits_the_shrink_guard_by_id(self):
+        client, seen = self._client("A" * (CHARACTER_LIMIT * 4))
+        read = pages.get_page(client, page_id=PID)
+        stripped = read["content"].split(TRUNCATION_MARKER)[0]
+        with pytest.raises(ValueError, match="Refusing update"):
+            pages.update_page(client, page_id=PID, content=stripped)
+        assert not self._patched(seen)
+
+    def test_marker_stripped_copy_of_a_huge_page_hits_the_shrink_guard_by_path(self):
+        client, seen = self._client("A" * (CHARACTER_LIMIT * 4))
+        read = pages.get_page(client, path="big/page", locale="en")
+        stripped = read["content"].split(TRUNCATION_MARKER)[0]
+        with pytest.raises(ValueError, match="Refusing update"):
+            pages.update_page(client, path="big/page", locale="en", content=stripped)
+        assert not self._patched(seen)
+
+    def test_truncated_copy_of_a_mid_size_page_loses_its_tail_and_is_refused(self):
+        """150k page, read cut to 100k, marker dropped: 100k/150k is above the 50 %
+        ratio, so only the end-of-page check can catch the lost 50k."""
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        read = pages.get_page(client, page_id=PID)
+        stripped = read["content"].split(TRUNCATION_MARKER)[0]
+        assert len(stripped) < CHARACTER_LIMIT + 10
+        with pytest.raises(ValueError, match="Refusing update"):
+            pages.update_page(client, page_id=PID, content=stripped)
+        assert not self._patched(seen)
+
+    def test_a_real_edit_of_a_large_page_with_its_tail_is_allowed(self):
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        full = pages.get_page(client, path="big/page", locale="en", full=True)
+        assert full["truncated"] is False
+        edited = full["content"].replace("line 000001\n", "", 1)
+        assert len(edited) < len(full["content"])
+        pages.update_page(client, page_id=PID, content=edited)
+        assert self._patched(seen)
+
+    def test_rewriting_the_ending_of_a_large_page_needs_confirmation(self):
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        full = pages.get_page(client, path="big/page", locale="en", full=True)
+        edited = full["content"].replace("THE-END", "END")
+        with pytest.raises(ValueError, match="confirmContentShrink"):
+            pages.update_page(client, page_id=PID, content=edited)
+        assert not self._patched(seen)
+
+    def test_confirm_content_shrink_lets_a_lost_ending_through(self):
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        full = pages.get_page(client, path="big/page", locale="en", full=True)
+        edited = full["content"].replace("THE-END", "END")
+        pages.update_page(client, page_id=PID, content=edited, confirm_content_shrink=True)
+        assert self._patched(seen)
+
+    def test_tail_check_covers_the_read_limit_boundary_and_trailing_whitespace(self):
+        # exactly at the limit the read is not cut: the check does not apply
+        client, seen = self._client("a" * CHARACTER_LIMIT)
+        pages.update_page(client, page_id=PID, content="a" * (CHARACTER_LIMIT - 1))
+        assert self._patched(seen)
+        # one over the limit: a shorter rewrite that lost the ending is refused
+        old = "x" * 100 + "y" * (CHARACTER_LIMIT - 99) + "TAIL"
+        client, seen = self._client(old + "\n\n")
+        with pytest.raises(ValueError, match="confirmContentShrink"):
+            pages.update_page(client, page_id=PID, content=old[: len(old) - 60])
+        assert not self._patched(seen)
+        # trailing newlines of the old page do not count as ending: an intact end passes
+        client, seen = self._client(old + "\n\n")
+        pages.update_page(client, page_id=PID, content=old[10:] + "\n")
+        assert self._patched(seen)
+
+    def test_full_read_by_id_returns_the_whole_page(self):
+        client, _ = self._client("A" * (CHARACTER_LIMIT * 2))
+        full = pages.get_page(client, page_id=PID, full=True)
+        assert len(full["content"]) == CHARACTER_LIMIT * 2
+        assert full["truncated"] is False
+
+
+class TestGetPageTruncationFlags:
+    def test_exposes_truncated_and_original_length(self):
+        truncated_page = {
+            "id": PID, "path": "test/page", "title": "T", "content": "x" * 10 + " notice",
+            "truncated": True, "originalLength": 400000, "locale": "en",
+        }
+        client = make_client(get_page_by_id=MagicMock(return_value=truncated_page))
+        result = pages.get_page(client, page_id=PID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == 400000
+
+    def test_defaults_to_not_truncated_for_a_normal_page(self):
+        result = pages.get_page(make_client(), page_id=PID)
+        assert result["truncated"] is False
+        assert result["originalLength"] is None
+
+
+class TestGetPageVersionTruncation:
+    def test_truncated_version_is_flagged_and_notes_rollback_limit(self):
+        version = {
+            "id": "v1", "content": "x" * 100 + " notice",
+            "truncated": True, "originalLength": 400000, "meta": {},
+        }
+        client = make_client(get_version=MagicMock(return_value=version))
+        result = pages.get_page_version(client, version_id="v1", page_id=PID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == 400000
+        assert "UI" in result["note"]
+
+    def test_normal_version_has_no_note_and_is_not_flagged(self):
+        version = {"id": "v1", "content": "short", "meta": {"description": "d"}}
+        client = make_client(get_version=MagicMock(return_value=version))
+        result = pages.get_page_version(client, version_id="v1", page_id=PID)
+        assert result["truncated"] is False
+        assert "note" not in result
+
+
+class TestUpdatePageConcurrentEditGuard:
+    """#41: an optional expectedUpdatedAt refuses the update when the page changed
+    since it was read, so a concurrent edit is not silently overwritten."""
+
+    _UPDATED_AT = "2026-12-09T10:00:00.000Z"
+
+    def _client(self) -> MagicMock:
+        page = {
+            "id": PID, "path": "test/page", "title": "T",
+            "content": "# Existing content that is long enough for the guard checks here.",
+            "locale": "en", "updatedAt": self._UPDATED_AT,
+        }
+        return make_client(
+            get_page_by_id=MagicMock(return_value=page),
+            get_page_by_path=MagicMock(return_value=page),
+        )
+
+    def test_stale_expected_updated_at_is_rejected(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(
+                client, page_id=PID,
+                content="# A different body, also long enough to pass the shrink guard here.",
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        client.update_page.assert_not_called()
+
+    def test_error_names_the_mcp_parameter(self):
+        client = self._client()
+        with pytest.raises(ValueError) as exc_info:
+            pages.update_page(
+                client, page_id=PID,
+                content="# A different body, also long enough to pass the shrink guard here.",
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        message = str(exc_info.value)
+        assert "expectedUpdatedAt" in message
+        assert "expected_updated_at" not in message
+
+    def test_matching_expected_updated_at_allows_update(self):
+        client = self._client()
+        pages.update_page(
+            client, page_id=PID,
+            content="# A different body, also long enough to pass the shrink guard here.",
+            expected_updated_at=self._UPDATED_AT,
+        )
+        assert client.update_page.called
+
+    def test_guard_also_applies_to_metadata_only_update(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(client, page_id=PID, is_published=True, expected_updated_at="2026-01-01T00:00:00.000Z")
+        client.update_page.assert_not_called()
+
+    def test_omitting_parameter_keeps_behaviour_and_fetches_nothing_for_metadata(self):
+        client = self._client()
+        pages.update_page(client, page_id=PID, is_published=True)
+        client.get_page_by_id.assert_not_called()
+        assert client.update_page.called
+
+    def test_refuses_when_current_updated_at_is_unknown(self):
+        """The caller asked for protection; if the page carries no updatedAt there is
+        nothing to compare, so the guard says so instead of silently switching off."""
+        client = make_client()  # default fixture page has no updatedAt
+        with pytest.raises(ValueError, match="cannot verify"):
+            pages.update_page(client, page_id=PID, content="x", expected_updated_at="2026-01-01T00:00:00.000Z")
+        client.update_page.assert_not_called()
+
+    def test_empty_value_counts_as_not_given(self):
+        client = self._client()
+        pages.update_page(client, page_id=PID, is_published=True, expected_updated_at="")
+        client.get_page_by_id.assert_not_called()
+        assert client.update_page.called
+
+    def test_path_route_refuses_a_stale_value_with_content(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(
+                client, path="test/page", locale="en",
+                content="# A different body, also long enough to pass the shrink guard here.",
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        client.update_page.assert_not_called()
+
+    def test_path_route_refuses_a_stale_value_without_content(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(
+                client, path="test/page", locale="en", is_published=True,
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        client.update_page.assert_not_called()
+
+    def test_path_route_accepts_the_matching_value(self):
+        client = self._client()
+        pages.update_page(
+            client, path="test/page", locale="en", is_published=True,
+            expected_updated_at=self._UPDATED_AT,
+        )
+        assert client.update_page.called
+
+    def test_value_is_compared_exactly_as_the_api_returned_it(self):
+        """No timestamp parsing: the caller passes the string it read. A differently
+        formatted but equal instant is refused, so the docs say to pass it unchanged."""
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(
+                client, page_id=PID, is_published=True,
+                expected_updated_at="2026-12-09T10:00:00+00:00",
+            )
+
+    def test_error_points_large_pages_to_the_full_read(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="full=true"):
+            pages.update_page(client, page_id=PID, is_published=True, expected_updated_at="2026-01-01T00:00:00.000Z")

@@ -6,6 +6,7 @@ from tools.validation import (
     MAX_CONTENT_SIZE,
     MAX_TAG_LENGTH,
     MAX_TAGS_PER_PAGE,
+    TRUNCATION_MARKER,
     validate_content,
     validate_editor,
     validate_locale,
@@ -106,3 +107,27 @@ class TestValidateEditor:
     def test_rejects_malformed(self, editor):
         with pytest.raises(ValueError):
             validate_editor(editor)
+
+
+class TestValidateContentRejectsTruncatedRead:
+    """A truncated read carries TRUNCATION_MARKER; writing it back would store the
+    shortened copy over the full page (#40). validate_content refuses it."""
+
+    def test_rejects_content_carrying_truncation_marker(self):
+        truncated = "x" * 100 + f"\n\n{TRUNCATION_MARKER} Content truncated after ..."
+        with pytest.raises(ValueError, match="truncation marker"):
+            validate_content(truncated)
+
+    def test_accepts_normal_content(self):
+        assert validate_content("# Title\n\nBody") == "# Title\n\nBody"
+
+    def test_marker_is_reserved_even_when_a_page_only_quotes_it(self):
+        """Accepted limitation: the check is a plain substring test, so a page that
+        quotes the marker cannot be written as is. The error says to break the string
+        (for example with a space) when such a page really has to name it."""
+        with pytest.raises(ValueError, match="quote"):
+            validate_content(f"The notice reads {TRUNCATION_MARKER} and nothing else.")
+
+    def test_error_names_path_and_locale_for_the_full_read(self):
+        with pytest.raises(ValueError, match=r"full=true.*path.*locale"):
+            validate_content(TRUNCATION_MARKER)

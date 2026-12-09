@@ -110,18 +110,29 @@ def wikijs_get_page(
     id: str | None = None,
     path: str | None = None,
     locale: str = "en",
+    full: bool = False,
 ) -> dict[str, Any]:
-    """Get a page from Wiki.js by ID or path. Returns full content and metadata.
+    """Get a page from Wiki.js by ID or path. Returns content and metadata.
 
     Identify the page either by its ID (UUID) or by its path + locale.
-    Content over 100,000 characters is truncated with a notice.
+
+    Content over 100,000 characters is cut by default: the response then has
+    `truncated: true` and `originalLength`, and the content ends in a marker
+    notice. Such a truncated read MUST NOT be written back with
+    wikijs_update_page — it would overwrite the rest of the page, and the write
+    is refused anyway. To get the whole page, call again with full=true and the
+    SAME path and locale (DE and EN pages often share a path, so a missing locale
+    would return the other language's page).
 
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
         locale: Page locale, default "en" (required when using path)
+        full: Return the complete content, never truncated (by id or by path).
+            Use it only when you really need the whole large page; the content
+            can be very large.
     """
-    return pages.get_page(_get_client(), page_id=id, path=path, locale=locale)
+    return pages.get_page(_get_client(), page_id=id, path=path, locale=locale, full=full)
 
 
 @mcp.tool(
@@ -182,6 +193,7 @@ def wikijs_update_page(
     sourceRef: str = "",
     summary: str = "",
     confirmContentShrink: bool = False,
+    expectedUpdatedAt: str | None = None,
     localeRelations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Update an existing page in Wiki.js.
@@ -194,7 +206,12 @@ def wikijs_update_page(
     WARNING: `content`, when provided, REPLACES the page's entire body —
     there is no diff/merge, and no way to append or patch just one section.
     To fix or extend a page, fetch it first with wikijs_get_page and send
-    back the full modified content, not a partial edit.
+    back the full modified content, not a partial edit. A content that still
+    carries the truncation marker from a truncated read is refused: re-read the
+    whole page with wikijs_get_page(full=true, path=..., locale=...) first. The
+    shrink guard compares against the page's untruncated length, and for a page
+    over 100,000 characters it also refuses a shorter rewrite that no longer ends
+    like the current page (a truncated copy whose notice was dropped).
 
     As a safety net against accidental wholesale overwrites (e.g. sending an
     unexpanded variable or a fragment meant to be appended), an update is
@@ -220,6 +237,13 @@ def wikijs_update_page(
             and also stored as the reason for change on the Wiki.js version.
         confirmContentShrink: Set True to confirm an intentional large content
             reduction and bypass the accidental-overwrite guard above.
+        expectedUpdatedAt: Optional concurrency guard. Pass the `updatedAt` of the
+            read your new content is built on (wikijs_get_page, or the
+            `result.page.updatedAt` of your own previous write), exactly as
+            returned, not one from a fresh read just before writing. The update is
+            refused if the page's `updatedAt` differs (someone edited it in the
+            meantime) or if the page returns none. Omit it (or pass an empty
+            string) to keep today's behaviour (last write wins).
         localeRelations: Replace the page's translation set, e.g.
             [{"locale": "en", "path": "mcp/wikijs-plugin"}] (the WHOLE set; an empty
             list unlinks the page). Optional, a links-only update needs no content.
@@ -238,6 +262,7 @@ def wikijs_update_page(
         source_ref=sourceRef,
         summary=summary,
         confirm_content_shrink=confirmContentShrink,
+        expected_updated_at=expectedUpdatedAt,
         locale_relations=localeRelations,
     )
 
@@ -352,7 +377,9 @@ def wikijs_get_page_version(
 
     To roll a page back, read the wanted version here and send its `content`
     to wikijs_update_page (with confirmContentShrink=True if the old version
-    is much shorter).
+    is much shorter). A version over the read limit comes back truncated
+    (`truncated: true`, with a `note`); it cannot be rolled back through the
+    tools and must be restored from the Wiki.js UI instead.
 
     Args:
         versionId: Version ID from wikijs_list_page_versions

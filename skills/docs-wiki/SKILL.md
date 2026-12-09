@@ -96,8 +96,8 @@ der Projektpfad ist eine kurze Startseite, Installation/Konfiguration/Fehlerbehe
 typ-spezifische Themen liegen auf Unterseiten, die Kategorie-Karte verlinkt direkt darauf.
 
 1. **Neue Doku:** Codebase analysieren und dabei ein Inventar aus dem Code bauen (Explore-Subagent, Kategorien laut source-check 1a inkl. Projekttyp-Spezifika, siehe `skills/source-check/SKILL.md`) → Seiten-Plan (Hub + Unterseiten) auf Basis des Inventars: Jeder Inventarpunkt wird einer Seite zugeordnet oder als intern markiert → Content für alle Seiten generieren (DE + EN). Das Inventar geht als Daten in den Prompt jedes Doku-Agents, sonst sehen die Agents es nie.
-2. **Update:** Bestehende Seite laden → ist sie eine Einzelseite, zuerst zu Hub + Unterseiten umbauen → Änderungen einarbeiten (DE + EN)
-3. **Qualitäts-Upgrade:** Bestehende Seite laden → Einzelseite umbauen, Lücken identifizieren → Agents gezielt einsetzen (DE + EN)
+2. **Update:** Bestehende Seite laden (dabei `updatedAt` je Seite und Sprache merken; meldet das Lesen `truncated: true`, mit `wikijs_get_page(full=true, path, locale)` vollständig nachladen) → ist sie eine Einzelseite, zuerst zu Hub + Unterseiten umbauen → Änderungen einarbeiten (DE + EN)
+3. **Qualitäts-Upgrade:** Bestehende Seite laden (`updatedAt` merken, `truncated: true` wie bei Update vollständig nachladen) → Einzelseite umbauen, Lücken identifizieren → Agents gezielt einsetzen (DE + EN)
 
 Auf die Seiten kommt nur, was Anwender einstellen, aufrufen oder bewusst anpassen ("Nur
 Anwender-Wissen" in `DOCS_COMMON.md`). Bei **Update** und **Qualitäts-Upgrade** gilt außerdem:
@@ -172,7 +172,9 @@ Seiten in der Reihenfolge der Rezepte in `DOCS_COMMON.md` ("Wiki.js MCP-Workflow
   **Draft** (`isPublished: false`). Danach endet der Lauf, der Skill nennt die Draft-Pfade und die
   offenen Screenshot-IDs. Veröffentlicht wird nur über das Freigabe-Gate (6a).
 - **Update und Qualitäts-Upgrade:** die betroffenen Seiten in DE + EN mit `isPublished: true`
-  aktualisieren. Bestehende live Seiten werden nie auf Draft zurückgesetzt.
+  aktualisieren. Bestehende live Seiten werden nie auf Draft zurückgesetzt. Jeder Aufruf, der
+  `content` ändert, bekommt `expectedUpdatedAt` mit dem `updatedAt` des Lesens, auf dem der neue
+  Text beruht (Regel und Ausnahmen: "content ersetzt die GANZE Seite" in `DOCS_COMMON.md`).
 
 `isPublished` wird bei jedem Aufruf explizit gesetzt, nie dem Default überlassen.
 
@@ -197,6 +199,9 @@ neuen Sitzung):
    (`=Wx`) ergibt sich aus der Pixelbreite der Datei (Regel in `SCREENSHOTS.md`, Abschnitt
    "Aufnahme und Anzeigebreite")
 3. Bei einem Draft das Gate durchlaufen. Dazu braucht es keinen neuen Lauf über Schritt 1 bis 5
+
+Auch beim Übertragen gelieferter Bilder auf eine Seite gilt `expectedUpdatedAt` ("content ersetzt die
+GANZE Seite" in `DOCS_COMMON.md`).
 
 Der `sourceRef` für das Veröffentlichen kommt aus `wikijs_get_page_history` (Eintrag, mit dem der
 Draft angelegt wurde), nicht aus einem neuen `git rev-parse HEAD`. Das Ergebnis des Source-Checks
