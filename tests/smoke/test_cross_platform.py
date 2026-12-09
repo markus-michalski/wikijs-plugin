@@ -141,10 +141,15 @@ def test_setup_skill_syncs_indirect_dependencies_eagerly():
     (issue #42). The dependency sync step must use the eager upgrade strategy;
     the --upgrade flag alone only touches the listed packages."""
     body = SETUP_SKILL.read_text(encoding="utf-8")
-    assert "--upgrade-strategy eager" in body, (
-        "setup dependency sync must use --upgrade-strategy eager"
-    )
-    assert "--upgrade" in body, "setup dependency sync must pass --upgrade"
+    sync_lines = [
+        line for line in body.splitlines()
+        if "pip" in line and "install" in line and "requirements.txt" in line
+    ]
+    assert len(sync_lines) >= 2, "expected a POSIX and a Windows dependency sync command"
+    for line in sync_lines:
+        assert "--upgrade --upgrade-strategy eager" in line, (
+            f"dependency sync command must use the eager upgrade: {line.strip()}"
+        )
 
 
 def test_setup_skill_tells_existing_users_to_resync_after_update():

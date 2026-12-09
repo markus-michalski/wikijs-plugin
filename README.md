@@ -100,7 +100,7 @@ refs from before this feature stay as information and are not verified. After up
 
 ## Requirements
 
-- Python 3.11+ (Windows: the `py` launcher works even where `python`/`python3` are Microsoft Store alias stubs)
+- Python 3.11+, tested in CI on 3.11 and 3.13 (Windows: the `py` launcher works even where `python`/`python3` are Microsoft Store alias stubs)
 - Wiki.js 3.x instance (Wiki.js 2 has no REST API; use plugin 1.x for it)
 - Personal access token with the `pages` scope, owned by a user who may read, write and manage pages
 

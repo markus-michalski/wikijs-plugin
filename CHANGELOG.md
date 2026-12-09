@@ -12,11 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `wikijs_get_page` gains a `full` parameter (by id or path) for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
 - `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
-- CI audits the runtime dependencies with `pip-audit` on every run (#42)
+- CI audits the runtime dependencies with `pip-audit` in its own non-required job, so a new advisory cannot block unrelated merges (#42)
 - CI also runs on Python 3.13 besides 3.11, and runs `claude plugin validate` (#43)
 
 ### Changed
 - For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
+- `httpx` and `python-dotenv` now have an upper major bound in `requirements.txt`, so the eager setup upgrade stays within a tested major (#42)
 - `/wikijs-plugin:setup` now syncs dependencies with an eager upgrade (`--upgrade --upgrade-strategy eager`), so re-running it refreshes already-installed indirect dependencies; run setup again after updating the plugin (#42)
 
 ### Deprecated
