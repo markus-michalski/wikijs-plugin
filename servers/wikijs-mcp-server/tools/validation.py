@@ -20,6 +20,11 @@ MAX_CONTENT_SIZE = 500_000
 DEFAULT_PAGE_LIMIT = 50
 MAX_PAGE_LIMIT = 200
 
+# Wiki.js 3 stores a page description in a VARCHAR(255) column. A longer value is
+# accepted by the API client but fails on publish with "Data too long for column
+# 'description'", so the limit is checked here instead of at the database.
+MAX_DESCRIPTION_LENGTH = 255
+
 # Tag limits
 MAX_TAG_LENGTH = 100
 MAX_TAGS_PER_PAGE = 50
@@ -36,13 +41,14 @@ CONTENT_SHRINK_GUARD_RATIO = 0.5
 # looks like such a cut copy whose notice was dropped, and needs confirmation.
 CONTENT_TAIL_GUARD_CHARS = 200
 
-_LOCALE_RE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?$")
+# `\Z`, not `$`: `$` also matches before a final newline, which would let "en\n" through.
+_LOCALE_RE = re.compile(r"^[a-z]{2}(-[A-Z]{2})?\Z")
 _PAGE_ID_RE = re.compile(
     r"^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-f]{8,32})\Z"
 )
 _VERSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}\Z")
 _EDITOR_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}\Z")
-_PATH_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_/]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$")
+_PATH_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_/]*[a-zA-Z0-9]\Z|^[a-zA-Z0-9]\Z")
 
 
 def validate_locale(locale: str) -> str:
@@ -148,7 +154,10 @@ def validate_title(title: str) -> str:
 
 
 def validate_description(description: str) -> str:
-    """Validate a page description / meta description (max 500 chars)."""
-    if not (1 <= len(description) <= 500):
-        raise ValueError("Description must be between 1 and 500 characters")
+    """Validate a page description / meta description (max MAX_DESCRIPTION_LENGTH chars)."""
+    if not (1 <= len(description) <= MAX_DESCRIPTION_LENGTH):
+        raise ValueError(
+            f"Description must be between 1 and {MAX_DESCRIPTION_LENGTH} characters "
+            "(the Wiki.js description column is VARCHAR(255))"
+        )
     return description

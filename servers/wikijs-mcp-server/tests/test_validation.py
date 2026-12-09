@@ -1,19 +1,25 @@
 """Tests for input validation (port of the TS Zod schema constraints)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from tools.validation import (
     MAX_CONTENT_SIZE,
+    MAX_DESCRIPTION_LENGTH,
     MAX_TAG_LENGTH,
     MAX_TAGS_PER_PAGE,
     TRUNCATION_MARKER,
     validate_content,
+    validate_description,
     validate_editor,
     validate_locale,
     validate_page_id,
     validate_path,
     validate_tags,
 )
+
+SERVER_PY = Path(__file__).resolve().parents[1] / "server.py"
 
 
 class TestValidateLocale:
@@ -25,6 +31,40 @@ class TestValidateLocale:
     def test_rejects_invalid_locales(self, locale):
         with pytest.raises(ValueError):
             validate_locale(locale)
+
+    @pytest.mark.parametrize("locale", ["en\n", "de-DE\n", "en\r\n"])
+    def test_rejects_a_trailing_newline(self, locale):
+        # `$` matches before a final newline, so the pattern must end in \Z.
+        with pytest.raises(ValueError):
+            validate_locale(locale)
+
+
+class TestValidateDescription:
+    def test_the_limit_is_the_wikijs_3_column_size(self):
+        # Wiki.js 3 stores the description in a VARCHAR(255) column; a longer value
+        # fails on publish with "Data too long for column 'description'".
+        assert MAX_DESCRIPTION_LENGTH == 255
+
+    @pytest.mark.parametrize("length", [1, 250, 255])
+    def test_accepts_up_to_the_limit(self, length):
+        description = "d" * length
+        assert validate_description(description) == description
+
+    @pytest.mark.parametrize("length", [256, 500])
+    def test_rejects_beyond_the_limit_with_the_real_number(self, length):
+        with pytest.raises(ValueError, match="255"):
+            validate_description("d" * length)
+
+    def test_rejects_empty(self):
+        with pytest.raises(ValueError):
+            validate_description("")
+
+    def test_tool_docstrings_state_the_same_limit(self):
+        # The docstrings are what the model reads; they must not drift from the validator.
+        source = SERVER_PY.read_text(encoding="utf-8")
+        assert f"Meta description (max {MAX_DESCRIPTION_LENGTH} chars)" in source
+        assert f"New description, max {MAX_DESCRIPTION_LENGTH} chars" in source
+        assert "max 500 chars" not in source.replace("default 50, max 500", "")
 
 
 class TestValidatePath:
@@ -51,6 +91,12 @@ class TestValidatePath:
     def test_rejects_leading_slash(self):
         with pytest.raises(ValueError):
             validate_path("/leading-slash")
+
+    @pytest.mark.parametrize("path", ["home\n", "a/b\n", "x\n"])
+    def test_rejects_a_trailing_newline(self, path):
+        # `$` matches before a final newline, so the pattern must end in \Z.
+        with pytest.raises(ValueError):
+            validate_path(path)
 
 
 class TestValidateTags:

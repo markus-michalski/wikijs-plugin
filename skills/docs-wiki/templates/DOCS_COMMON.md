@@ -872,9 +872,8 @@ EN: "[Short description] for [Platform] - [Main features comma-separated]"
 
 **Max 250 Zeichen** (Sicherheitsmarge). Keine Emojis.
 
-Die Wiki.js-`description`-Spalte ist in der Produktion ein MySQL `VARCHAR(255)` — laengere
-Beschreibungen scheitern beim Publish mit `Data too long for column 'description'`. Das
-`wikijs_create_page`/`wikijs_update_page`-MCP-Tool nennt in seiner eigenen Docstring faelschlich
-"max 500 Zeichen"; massgeblich ist die reale DB-Spalte, nicht die Docstring-Angabe. Vor jedem
-Create/Update die Zeichenzahl pruefen und bei > 250 aggressiv kuerzen (Aufzaehlungen/Klammerlisten
-zuerst streichen), statt sich auf die 500er-Angabe zu verlassen.
+Die Wiki.js-`description`-Spalte ist ein MySQL `VARCHAR(255)` — laengere Beschreibungen
+scheitern beim Publish mit `Data too long for column 'description'`. `wikijs_create_page` und
+`wikijs_update_page` lehnen deshalb alles ueber 255 Zeichen schon vor dem Request ab. Die 250 sind
+eine Sicherheitsmarge unter diesem Limit. Vor jedem Create/Update die Zeichenzahl pruefen und bei
+> 250 aggressiv kuerzen (Aufzaehlungen/Klammerlisten zuerst streichen).

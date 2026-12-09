@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page that cannot be read no longer aborts a whole `doc-check` plan or project: it is reported as not readable and the run continues, and a state entry that is missing data is treated as outdated instead of crashing the run (#44)
 - A non-JSON answer from Wiki.js (for example a proxy login or maintenance page with HTTP 200) now raises an error that names the HTTP status and content type (#44)
 
+- A page description is now limited to 255 characters, the size of the Wiki.js 3 database column, instead of 500. A longer one is refused with a clear message before the request instead of failing on publish with `Data too long for column 'description'`; the tool descriptions state the same limit (#45)
+- A locale or page path followed by a line break (for example `en` plus a newline) is now rejected instead of accepted (#45)
+
 ### Security
 - CI workflow hardened: least-privilege `permissions: contents: read`, third-party actions pinned to commit SHAs (kept current by Dependabot), and checkout no longer persists the `GITHUB_TOKEN` (#43)
 
