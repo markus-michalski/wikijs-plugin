@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wikijs_get_page` gains a `full` parameter (by id or path) for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
 - `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
 - CI audits the runtime dependencies with `pip-audit` on every run (#42)
+- CI also runs on Python 3.13 besides 3.11, and runs `claude plugin validate` (#43)
 
 ### Changed
 - For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
@@ -28,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length and, for pages over the read limit, also refuses a shorter rewrite that lost the page's ending, and a truncated version flags that it cannot be rolled back through the tools (#40)
 
 ### Security
-- Nothing yet
+- CI workflow hardened: least-privilege `permissions: contents: read`, third-party actions pinned to commit SHAs (kept current by Dependabot), and checkout no longer persists the `GITHUB_TOKEN` (#43)
 
 ## [2.5.0] - 2026-12-02
 
