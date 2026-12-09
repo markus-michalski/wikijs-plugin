@@ -119,7 +119,3 @@ def test_docs_wiki_fallback_without_mcp_still_runs_check():
     start = skill_md.index("If Wiki.js MCP not available")
     fallback = skill_md[start : start + 500]
     assert "5b" in fallback, "the no-MCP fallback must include the translation-check step"
-
-
-def test_claude_md_routes_to_translation_check():
-    assert "/wikijs-plugin:translation-check" in _read(ROOT / "CLAUDE.md")

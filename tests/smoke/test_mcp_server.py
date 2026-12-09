@@ -61,12 +61,3 @@ def test_server_module_actually_imports_and_registers_tools_without_credentials(
     tool_names = {t.name for t in asyncio.run(server.mcp.list_tools())}
     missing = EXPECTED_TOOLS - tool_names
     assert not missing, f"Registered tools missing at runtime: {sorted(missing)}"
-
-
-def test_claude_md_has_skill_routing_heading():
-    """CLAUDE.md must exist and contain the ## Skill Routing heading."""
-    claude_md = ROOT / "CLAUDE.md"
-    assert claude_md.exists(), "CLAUDE.md not found at repo root"
-    assert "## Skill Routing" in claude_md.read_text(encoding="utf-8"), (
-        "CLAUDE.md is missing '## Skill Routing' section"
-    )

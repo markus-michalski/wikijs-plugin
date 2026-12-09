@@ -20,7 +20,6 @@ body:
         - Page-History Tracking (SQLite)
         - Windows Compatibility
         - Configuration (.env / credentials)
-        - CLAUDE.md Instructions
         - Documentation
     validations:
       required: true

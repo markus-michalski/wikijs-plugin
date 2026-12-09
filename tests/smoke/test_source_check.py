@@ -355,7 +355,3 @@ def test_docs_wiki_fallback_without_mcp_still_runs_source_check():
 
 def test_docs_wiki_offers_baseline_mode():
     assert "Baseline" in _read(DOCS_WIKI_SKILL)
-
-
-def test_claude_md_routes_to_source_check():
-    assert "/wikijs-plugin:source-check" in _read(ROOT / "CLAUDE.md")

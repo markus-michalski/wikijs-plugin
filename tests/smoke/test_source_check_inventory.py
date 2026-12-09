@@ -12,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 SKILL_MD = ROOT / "skills" / "source-check" / "SKILL.md"
 DOCS_WIKI_SKILL = ROOT / "skills" / "docs-wiki" / "SKILL.md"
-CLAUDE_MD = ROOT / "CLAUDE.md"
 DOCS_COMMON = ROOT / "skills" / "docs-wiki" / "templates" / "DOCS_COMMON.md"
 
 
@@ -267,8 +266,7 @@ def test_docs_wiki_5a_rebuilds_the_inventory_instead_of_reusing_it():
 # --- discoverability ----------------------------------------------------------------------
 
 
-def test_skill_description_and_routing_mention_completeness():
+def test_skill_description_mentions_completeness():
     skill = _flat(SKILL_MD)
     frontmatter = skill[: skill.index("# Source Check")]
     assert "fehlt etwas in der Doku" in frontmatter
-    assert "fehlt etwas in der Doku" in _flat(CLAUDE_MD)
