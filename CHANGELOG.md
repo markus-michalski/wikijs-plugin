@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
 - `httpx` and `python-dotenv` now have an upper major bound in `requirements.txt`, so the eager setup upgrade stays within a tested major (#42)
+- The state, knowledge and tool-registration smoke tests now check what the plugin really ships: local data stays in the user data directory, the shipped templates and glossary are intact, and the registered MCP tools match the tools `server.py` defines (#46)
 - `/wikijs-plugin:setup` now syncs dependencies with an eager upgrade (`--upgrade --upgrade-strategy eager`), so re-running it refreshes already-installed indirect dependencies; run setup again after updating the plugin (#42)
 
 ### Deprecated
