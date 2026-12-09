@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
 
 ### Changed
-- Nothing yet
+- For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
 
 ### Deprecated
 - Nothing yet

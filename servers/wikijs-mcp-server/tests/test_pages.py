@@ -853,8 +853,42 @@ class TestLargePageRealClientRoundTrip:
         client, seen = self._client(body + "THE-END")
         full = pages.get_page(client, path="big/page", locale="en", full=True)
         assert full["truncated"] is False
-        edited = full["content"].replace("line 000001", "LINE 000001")
+        edited = full["content"].replace("line 000001\n", "", 1)
+        assert len(edited) < len(full["content"])
         pages.update_page(client, page_id=PID, content=edited)
+        assert self._patched(seen)
+
+    def test_rewriting_the_ending_of_a_large_page_needs_confirmation(self):
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        full = pages.get_page(client, path="big/page", locale="en", full=True)
+        edited = full["content"].replace("THE-END", "END")
+        with pytest.raises(ValueError, match="confirmContentShrink"):
+            pages.update_page(client, page_id=PID, content=edited)
+        assert not self._patched(seen)
+
+    def test_confirm_content_shrink_lets_a_lost_ending_through(self):
+        body = "".join(f"line {i:06d}\n" for i in range(150_000 // 12 + 1))[:150_000]
+        client, seen = self._client(body + "THE-END")
+        full = pages.get_page(client, path="big/page", locale="en", full=True)
+        edited = full["content"].replace("THE-END", "END")
+        pages.update_page(client, page_id=PID, content=edited, confirm_content_shrink=True)
+        assert self._patched(seen)
+
+    def test_tail_check_covers_the_read_limit_boundary_and_trailing_whitespace(self):
+        # exactly at the limit the read is not cut: the check does not apply
+        client, seen = self._client("a" * CHARACTER_LIMIT)
+        pages.update_page(client, page_id=PID, content="a" * (CHARACTER_LIMIT - 1))
+        assert self._patched(seen)
+        # one over the limit: a shorter rewrite that lost the ending is refused
+        old = "x" * 100 + "y" * (CHARACTER_LIMIT - 99) + "TAIL"
+        client, seen = self._client(old + "\n\n")
+        with pytest.raises(ValueError, match="confirmContentShrink"):
+            pages.update_page(client, page_id=PID, content=old[: len(old) - 60])
+        assert not self._patched(seen)
+        # trailing newlines of the old page do not count as ending: an intact end passes
+        client, seen = self._client(old + "\n\n")
+        pages.update_page(client, page_id=PID, content=old[10:] + "\n")
         assert self._patched(seen)
 
     def test_full_read_by_id_returns_the_whole_page(self):

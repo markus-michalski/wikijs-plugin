@@ -537,14 +537,17 @@ wie die Seite (DE und EN teilen oft einen Pfad), und diesen Text bearbeiten.
 so, wie die API ihn lieferte. **Nicht** der Wert eines frischen Lesens kurz vor dem Schreiben: der
 enthielte eine fremde Aenderung dazwischen schon und der Schutz liefe ins Leere. Schreibt der Lauf
 dieselbe Seite mehrmals (Inhalt, danach Veroeffentlichen), gilt fuer den zweiten Aufruf der
-`result.page.updatedAt` des ersten. Lehnt der Server mit "changed since you read it" ab: Seite neu
+`result.page.updatedAt` des ersten; fehlt er in der Antwort, die Seite direkt nach dem eigenen
+Schreiben mit `wikijs_get_page` lesen und diesen Wert nehmen. Lehnt der Server mit "changed since you read it" ab: Seite neu
 lesen, die Aenderung auf dem aktuellen Stand wiederholen, erneut pruefen, dann schreiben.
 
 Ein Update mit nur der geaenderten Zeile (z.B. ein einzelner korrigierter Link) loescht
 den Rest der Seite kommentarlos. Als Sicherheitsnetz lehnt der Server ein Update ab,
 wenn der neue Content unter 50% der Laenge des bisherigen Contents liegt (ab ca. 200
 Zeichen Bestandslaenge) — der Fehler nennt beide Zeichenzahlen. Ist die Kuerzung
-tatsaechlich beabsichtigt, `confirmContentShrink: true` mitgeben:
+tatsaechlich beabsichtigt, `confirmContentShrink: true` mitgeben. Bei Seiten ueber 100.000
+Zeichen gilt dasselbe, wenn der neue Text kuerzer ist und die letzten 200 Zeichen der Seite nicht
+mehr enthaelt (etwa ein ueberarbeiteter Schlussabschnitt oder ein abgeschnittener Text):
 
 ```
 wikijs_update_page(path, locale, content, ..., confirmContentShrink: true, isPublished: true)
