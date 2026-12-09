@@ -120,14 +120,15 @@ def wikijs_get_page(
     `truncated: true` and `originalLength`, and the content ends in a marker
     notice. Such a truncated read MUST NOT be written back with
     wikijs_update_page — it would overwrite the rest of the page, and the write
-    is refused anyway. To get the whole page, call again with full=true and a
-    path.
+    is refused anyway. To get the whole page, call again with full=true and the
+    SAME path and locale (DE and EN pages often share a path, so a missing locale
+    would return the other language's page).
 
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
         locale: Page locale, default "en" (required when using path)
-        full: Return the complete content, never truncated. Needs path (not id).
+        full: Return the complete content, never truncated (by id or by path).
             Use it only when you really need the whole large page; the content
             can be very large.
     """
@@ -207,8 +208,10 @@ def wikijs_update_page(
     To fix or extend a page, fetch it first with wikijs_get_page and send
     back the full modified content, not a partial edit. A content that still
     carries the truncation marker from a truncated read is refused: re-read the
-    whole page with wikijs_get_page(full=true, path=...) first. The shrink guard
-    compares against the page's untruncated length.
+    whole page with wikijs_get_page(full=true, path=..., locale=...) first. The
+    shrink guard compares against the page's untruncated length, and for a page
+    over 100,000 characters it also refuses a shorter rewrite that no longer ends
+    like the current page (a truncated copy whose notice was dropped).
 
     As a safety net against accidental wholesale overwrites (e.g. sending an
     unexpanded variable or a fragment meant to be appended), an update is
@@ -234,10 +237,13 @@ def wikijs_update_page(
             and also stored as the reason for change on the Wiki.js version.
         confirmContentShrink: Set True to confirm an intentional large content
             reduction and bypass the accidental-overwrite guard above.
-        expectedUpdatedAt: Optional concurrency guard. Pass the `updatedAt` you
-            got from wikijs_get_page; the update is refused if the page's
-            `updatedAt` has changed since (someone edited it in the meantime).
-            Omit it to keep today's behaviour (last write wins).
+        expectedUpdatedAt: Optional concurrency guard. Pass the `updatedAt` of the
+            read your new content is built on (wikijs_get_page, or the
+            `result.page.updatedAt` of your own previous write), exactly as
+            returned, not one from a fresh read just before writing. The update is
+            refused if the page's `updatedAt` differs (someone edited it in the
+            meantime) or if the page returns none. Omit it (or pass an empty
+            string) to keep today's behaviour (last write wins).
         localeRelations: Replace the page's translation set, e.g.
             [{"locale": "en", "path": "mcp/wikijs-plugin"}] (the WHOLE set; an empty
             list unlinks the page). Optional, a links-only update needs no content.

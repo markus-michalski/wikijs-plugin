@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `wikijs_get_page` gains a `full` parameter for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
-- `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since (#41)
+- `wikijs_get_page` gains a `full` parameter (by id or path) for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
+- `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
 
 ### Changed
 - Nothing yet
@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length, and a truncated version flags that it cannot be rolled back through the tools (#40)
+- Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length and, for pages over the read limit, also refuses a shorter rewrite that lost the page's ending, and a truncated version flags that it cannot be rolled back through the tools (#40)
 
 ### Security
 - Nothing yet

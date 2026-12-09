@@ -306,7 +306,7 @@ class WikiJsClient:
         response = self._send("GET", self._pages_path(f"/{page_id}/history/{version_id}"))
         if response.status_code == 404:
             return None
-        return self._truncate_content(response.json())
+        return self._truncate_content(response.json(), version=True)
 
     def list_deleted(self, locale: str) -> list[dict[str, Any]]:
         data = self._request("GET", self._pages_path("/deleted"), params={"locale": locale})
@@ -368,24 +368,40 @@ class WikiJsClient:
         return page if full else self._truncate_content(page)
 
     @staticmethod
-    def _truncate_content(page: dict[str, Any] | None) -> dict[str, Any] | None:
+    def _truncate_content(
+        page: dict[str, Any] | None, *, version: bool = False
+    ) -> dict[str, Any] | None:
         """Cut content over CHARACTER_LIMIT, flag it, and append the marker notice.
 
         The notice carries TRUNCATION_MARKER so a write of this text is refused
         (validate_content), and the page gains `truncated`/`originalLength` so a
-        caller can tell a short page from a cut one. The notice points at the
-        real way to get the whole page (full read), not at the path access that
-        is truncated just the same.
+        caller can tell a short page from a cut one. For a page the notice names
+        the exact path and locale of the full read (DE and EN pages often share a
+        path, so a bare `path=...` could fetch the wrong language). For a page
+        version a full read of the page would return the CURRENT page, not that
+        version, so the notice says it can only be restored from the Wiki.js UI.
         """
         if page and page.get("content") and len(page["content"]) > CHARACTER_LIMIT:
             original_length = len(page["content"])
-            page["content"] = (
-                page["content"][:CHARACTER_LIMIT]
-                + f"\n\n{TRUNCATION_MARKER} Content truncated after {CHARACTER_LIMIT} of "
-                f"{original_length} chars. Re-read the whole page with "
-                "wikijs_get_page(full=true, path=...) before editing; do NOT write this "
-                "truncated text back — it would overwrite the rest of the page."
+            head = (
+                f"\n\n{TRUNCATION_MARKER} Content truncated after {CHARACTER_LIMIT} of "
+                f"{original_length} chars. "
             )
+            if version:
+                tail = (
+                    "This is a truncated read of a page version and cannot be written back or "
+                    "rolled back through the tools; restore it from the Wiki.js UI."
+                )
+            else:
+                path = page.get("path") or "<path>"
+                locale = page.get("locale") or "<locale>"
+                tail = (
+                    "Re-read the whole page with "
+                    f'wikijs_get_page(full=true, path="{path}", locale="{locale}") before '
+                    "editing; do NOT write this truncated text back, it would overwrite the "
+                    "rest of the page."
+                )
+            page["content"] = page["content"][:CHARACTER_LIMIT] + head + tail
             page["truncated"] = True
             page["originalLength"] = original_length
         return page

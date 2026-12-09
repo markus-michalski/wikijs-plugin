@@ -63,6 +63,13 @@ Der verified-Stand liegt in der lokalen SQLite-Datei und gilt pro Rechner.
 Funktioniert für jede Seite, mit oder ohne gespeicherten Ref. Es ist die einzige Prüfung, die
 Fehler findet, die schon auf einer Seite stehen.
 
+**Nur vollständig gelesene Seiten.** Kommt eine Seite mit `truncated: true` zurück (Inhalt über dem
+Leselimit, nur der Anfang), ist sie **nicht vollständig gelesen**. Sie wird erneut mit
+`wikijs_get_page(full=true, path=..., locale=...)` geladen, mit derselben Locale wie die Seite (DE und
+EN teilen oft einen Pfad, ohne Locale käme die andere Sprache), und erst dann geprüft oder abgeglichen.
+Eine Seite, die nur teilweise gelesen wurde, wird nie als verifiziert markiert: nicht nach diesem
+Schritt, nicht in Schritt 2 oder 3 und nicht im Baseline-Lauf (Schritt 4).
+
 1. **Behauptungen extrahieren**, soweit prüfbar: Dateipfade, Klassen- und Methodennamen, Config-Keys,
    CLI-Befehle samt Optionen, Umgebungsvariablen, Routen, Token- und Hook-Pfade, Standardwerte,
    Zahlen und Grenzwerte.
@@ -153,10 +160,7 @@ und blockiert nichts, es zeigt Lücken.
    generisches Wort im Fließtext (`enabled`, `index`) genügt nicht. Unterschiede zwischen DE und EN
    sind Sache von `translation-check`.
 
-   Kommt eine Seite mit `truncated: true` zurück (Inhalt über dem Leselimit, nur der Anfang), zählt
-   sie als **nicht vollständig gelesen**: erneut mit `wikijs_get_page(full=true, path=...)` laden,
-   bevor sie abgeglichen wird. Eine nur teilweise gelesene Seite wird nie als verifiziert markiert
-   (Schritt 6).
+   Auch für den Abgleich gilt die Regel „Nur vollständig gelesene Seiten“ aus Schritt 1.
 3. **Bewerten**: Ein Punkt, der nirgends steht, ist **undokumentiert**. Der User entscheidet, ob die
    Seite ergänzt wird oder der Punkt bewusst intern bleibt; veröffentlicht und markiert wird in beiden
    Fällen, denn der Verified Ref beglaubigt die Behauptungen auf der Seite, nicht ihre Vollständigkeit
@@ -189,7 +193,8 @@ und blockiert nichts, es zeigt Lücken.
 - Markiert wird erst **nach** bestandenem Claim-Check, mit dem Ref, gegen den geprüft wurde:
   `wikijs_mark_verified(path, locale, sourceRepo, sourceRef, pageUpdatedAt, summary)`.
   `pageUpdatedAt` ist der `updatedAt` der Seite, **nach** dem letzten Publish gelesen. Bei einem FAIL
-  erst die Fundstellen korrigieren und erneut prüfen, dann markieren.
+  erst die Fundstellen korrigieren und erneut prüfen, dann markieren. Eine Seite, deren Lesen
+  `truncated: true` meldete und die nicht erneut vollständig gelesen wurde, wird nicht markiert.
 - Der Ref ist der Stand des Checks, nicht zwingend der neueste Commit: wurde ein Baseline-Lauf von
   einem älteren Checkout gemacht, bleibt dieser Ref gültig, der nächste Diff wird nur größer.
 - `wikijs_mark_verified` ändert die Wiki.js-Seite nicht, es schreibt nur in die lokale DB. Wird die
@@ -217,7 +222,7 @@ Seite **mit** Verified Ref, dessen `page_updated_at` zum Live-Wert passt (Schrit
    Update-Satz: laden, mit dem Istwert korrigieren, mit Schritt 1 prüfen, veröffentlichen und neu
    markieren. Sonst bliebe ein toter Befehl auf einer Seite stehen, die weiter als verifiziert gilt.
 4. Nach bestandenem Check den neuen Ref als verifiziert speichern, pro Locale nur für die
-   Locales, die bestanden haben. Ein leerer Code-Diff verkürzt den Check nur dann, wenn sich auch der
+   Locales, die bestanden haben und vollständig gelesen wurden (Schritt 1). Ein leerer Code-Diff verkürzt den Check nur dann, wenn sich auch der
    Seitentext nicht geändert hat. Sonst gilt Teil zwei der Prüfmenge weiter.
 
 Ist der Verified Ref im Checkout nicht mehr auflösbar (Rebase, flacher Clone), wie eine Seite
@@ -247,17 +252,20 @@ Zustand.
    (Schritt 1a) und liest dafür Configuration-Klassen vollständig statt in Ausschnitten. Der zweite
    prüft alle ungeprüften Seiten dieses Projekts in einem Durchgang (Hub und Unterseiten, DE und EN
    zusammen) nach Schritt 1 und bekommt das Inventar mit. Der Haupt-Agent gibt den Text aller Seiten
-   des Projekts als Daten in den Prompt: Bereits verifizierte Seiten dienen nur dem Abgleich (1a.2) und
-   werden nicht nach Schritt 1 geprüft. Sind alle Seiten verifiziert, macht der zweite Subagent nur
+   des Projekts als Daten in den Prompt, jede Seite vollständig gelesen: Meldet das Lesen
+   `truncated: true`, lädt er sie vorher mit `full=true`, Pfad und Locale nach. Eine Seite, die sich
+   nicht vollständig lesen lässt, geht nicht in den Prompt. Bereits verifizierte Seiten dienen nur dem
+   Abgleich (1a.2) und werden nicht nach Schritt 1 geprüft. Sind alle Seiten verifiziert, macht der zweite Subagent nur
    den Abgleich. Zurück kommen Fundstellen und undokumentierte Inventarpunkte.
 4. **Bestanden** → `wikijs_mark_verified` für die Locales, die bestanden haben, mit dem `updatedAt`
    aus der Seitenliste. Ist das Arbeitsverzeichnis des Projekts nicht sauber (Schritt 0), nicht
-   markieren. Undokumentierte Inventarpunkte ändern daran nichts: Die Seite wird markiert, wenn ihre
+   markieren, ebenso nicht für eine Seite, die nicht vollständig gelesen wurde (Schritt 1). Undokumentierte Inventarpunkte ändern daran nichts: Die Seite wird markiert, wenn ihre
    Behauptungen stimmen. **Fundstellen** → nur melden. Verifiziert wird nach
    der Korrektur über den normalen `docs-wiki`-Update-Ablauf.
 5. **Der Baseline-Lauf ändert nichts** an den Seiten: kein `wikijs_update_page`.
 6. **Nicht prüfbare Seiten** getrennt auflisten: Projekte, für die es kein lokaler Checkout gibt oder
-   die kein Git-Repo sind. Sie bleiben ohne Verified Ref.
+   die kein Git-Repo sind, und Seiten, die sich nicht vollständig lesen ließen. Sie bleiben ohne
+   Verified Ref.
 
 Ausgabe am Ende: Gesamtzahl der Seiten pro Locale, aufgeteilt in
 `bereits verifiziert (übersprungen) | bestanden | mit Fundstellen | nicht prüfbar`, dazu die

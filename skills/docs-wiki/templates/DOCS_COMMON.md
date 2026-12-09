@@ -527,6 +527,19 @@ Vor jedem inhaltlichen Update also IMMER zuerst `wikijs_get_page` aufrufen, den
 vollstaendigen Content lokal bearbeiten und den GESAMTEN ueberarbeiteten Text als
 `content` zurueckschicken — nie nur den geaenderten Ausschnitt.
 
+**Grosse Seiten:** Meldet `wikijs_get_page` `truncated: true` (Inhalt ueber 100.000 Zeichen, nur
+der Anfang), ist der Text unvollstaendig und darf nie zurueckgeschrieben werden (der Server lehnt
+ihn ab). Dann mit `wikijs_get_page(full=true, path, locale)` neu laden, mit **derselben Locale**
+wie die Seite (DE und EN teilen oft einen Pfad), und diesen Text bearbeiten.
+
+**Konflikte mit fremden Aenderungen:** Jedes Update, das `content` aendert, bekommt
+`expectedUpdatedAt`. Der Wert ist der `updatedAt` des Lesens, auf dem der neue Text beruht, genau
+so, wie die API ihn lieferte. **Nicht** der Wert eines frischen Lesens kurz vor dem Schreiben: der
+enthielte eine fremde Aenderung dazwischen schon und der Schutz liefe ins Leere. Schreibt der Lauf
+dieselbe Seite mehrmals (Inhalt, danach Veroeffentlichen), gilt fuer den zweiten Aufruf der
+`result.page.updatedAt` des ersten. Lehnt der Server mit "changed since you read it" ab: Seite neu
+lesen, die Aenderung auf dem aktuellen Stand wiederholen, erneut pruefen, dann schreiben.
+
 Ein Update mit nur der geaenderten Zeile (z.B. ein einzelner korrigierter Link) loescht
 den Rest der Seite kommentarlos. Als Sicherheitsnetz lehnt der Server ein Update ab,
 wenn der neue Content unter 50% der Laenge des bisherigen Contents liegt (ab ca. 200
@@ -546,7 +559,8 @@ Welcher Wert gilt, haengt vom Modus ab ("Draft-first" direkt darunter).
 
 ```
 wikijs_create_page(path, locale, content, ..., isPublished: false)   # Neue Doku
-wikijs_update_page(path, locale, content, ..., isPublished: true)    # Update, Upgrade
+wikijs_update_page(path, locale, content, ..., isPublished: true,
+                   expectedUpdatedAt)                                # Update, Upgrade
 ```
 
 ### Draft-first - PFLICHT bei Neue Doku
@@ -701,7 +715,7 @@ Translation-Check (Schritt 6) laufen dagegen einmal ueber den gesamten Seiten-Sa
                        localeRelations: [{locale: "de-DE", path}],
                        sourceRepo, sourceRef, summary, ...)          → je Unterseite EN, dann Hub EN (Draft), mit der DE-Seite verknuepft
    Ende des Laufs ohne Freigabe: Draft-Pfade und offene Marker-IDs nennen, dann stoppen
-9. Freigabe-Gate: Screenshot-URLs vom User → Marker ersetzen          → wikijs_get_page + wikijs_update_page(..., isPublished: false), Pruefung laut Gate
+9. Freigabe-Gate: Screenshot-URLs vom User → Marker ersetzen          → wikijs_get_page (updatedAt merken) + wikijs_update_page(..., isPublished: false, expectedUpdatedAt), Pruefung laut Gate
    ODER ausdrueckliche Freigabe des Users                             → ohne Pruefung, offene IDs vorher nennen
 10. wikijs_update_page(path, locale: "de-DE", isPublished: true,
                         sourceRepo, sourceRef, summary)              → ohne content, je Unterseite DE, dann Hub DE
@@ -710,7 +724,7 @@ Translation-Check (Schritt 6) laufen dagegen einmal ueber den gesamten Seiten-Sa
 12. wikijs_get_page(path, locale) → updatedAt;
     wikijs_mark_verified(path, locale, sourceRepo, sourceRef,
                           pageUpdatedAt)                             → je Seite und Sprache, nur nach PASS oder vom User freigegebenem WARN
-13. Kategorie-Seite: Karte wie die Geschwisterkarten anlegen          → Geschwisterkarten vorher lesen; wikijs_get_page + wikijs_update_page, erst nach der Freigabe
+13. Kategorie-Seite: Karte wie die Geschwisterkarten anlegen          → Geschwisterkarten vorher lesen; wikijs_get_page (updatedAt merken) + wikijs_update_page(..., expectedUpdatedAt), erst nach der Freigabe
 14. wikijs_get_page(path, locale: "de-DE")                              → Hub und Unterseiten verifizieren
 ```
 
@@ -739,8 +753,8 @@ Ist die Doku bereits Hub + Unterseiten, wird nur die betroffene Seite pro Sprach
 eine Einzelseite, wird in Schritt 3 "Bestehende Einzelseite umbauen" ausgefuehrt.
 
 ```
-1. wikijs_get_page(path, locale: "de-DE")                               → Aktuelle Version laden
-2. wikijs_get_page(path, locale: "en")                               → EN-Version laden
+1. wikijs_get_page(path, locale: "de-DE")                               → Aktuelle Version laden, updatedAt merken (truncated: true → full=true, path, locale)
+2. wikijs_get_page(path, locale: "en")                               → EN-Version laden, updatedAt merken (dito)
 3. Nachbarseiten lesen, Versionen bestimmen, Produktivbetrieb klaeren → vor Umbau und Content, Muster kurz nennen
    Einzelseite? → zu Hub + Unterseiten umbauen (siehe oben)          → Umbau vor inhaltlichen Aenderungen
 4. git rev-parse HEAD im Zielprojekt (falls Git-Repo)                → sourceRef ermitteln
@@ -749,8 +763,10 @@ eine Einzelseite, wird in Schritt 3 "Bestehende Einzelseite umbauen" ausgefuehrt
 6. /wikijs-plugin:source-check über alle geänderten Seiten plus Seiten, auf denen entfernte Inventarpunkte stehen → Gültiger Verified Ref: Code-Diff plus jeden geänderten Abschnitt prüfen; sonst Claim-Check und Inventar-Check (1a) über den ganzen Seiten-Satz (wird Baseline). FAIL: mit Codewerten korrigieren
 7. /wikijs-plugin:translation-check über alle geänderten Seiten      → FAIL: überarbeiten, erneut prüfen; WARN: User fragen
 8. wikijs_update_page(path, locale: "de-DE", isPublished: true,
+                       expectedUpdatedAt (aus Schritt 1),
                        sourceRepo, sourceRef, summary, ...)          → DE-Version updaten
 9. wikijs_update_page(path, locale: "en", isPublished: true,
+                       expectedUpdatedAt (aus Schritt 2),
                        sourceRepo, sourceRef, summary, ...)          → EN-Version updaten
 10. wikijs_get_page(path, locale) → updatedAt;
     wikijs_mark_verified(path, locale, sourceRepo, sourceRef,
@@ -760,7 +776,8 @@ eine Einzelseite, wird in Schritt 3 "Bestehende Einzelseite umbauen" ausgefuehrt
 ### Qualitaets-Upgrade
 
 ```
-1. wikijs_get_page(path, locale: "de-DE")                               → Aktuelle Version laden
+1. wikijs_get_page(path, locale: "de-DE")                               → Aktuelle Version laden, updatedAt merken (truncated: true → full=true, path, locale)
+   EN genauso laden                                                  → updatedAt merken
 2. Nachbarseiten lesen, Versionen bestimmen, Produktivbetrieb klaeren → vor dem Umbau, Muster kurz nennen
    Luecken identifizieren:
    - Einzelseite statt Hub + Unterseiten? → zuerst umbauen (siehe oben)
@@ -775,8 +792,10 @@ eine Einzelseite, wird in Schritt 3 "Bestehende Einzelseite umbauen" ausgefuehrt
 5. /wikijs-plugin:source-check über alle geänderten Seiten plus Seiten, auf denen entfernte Inventarpunkte stehen → Gültiger Verified Ref: Code-Diff plus jeden geänderten Abschnitt prüfen; sonst Claim-Check und Inventar-Check (1a) über den ganzen Seiten-Satz (wird Baseline). FAIL: mit Codewerten korrigieren
 6. /wikijs-plugin:translation-check über alle geänderten Seiten      → FAIL: überarbeiten, erneut prüfen; WARN: User fragen
 7. wikijs_update_page(path, locale: "de-DE", isPublished: true,
+                       expectedUpdatedAt (DE aus Schritt 1),
                        sourceRepo, sourceRef, summary, ...)          → DE-Version updaten
 8. wikijs_update_page(path, locale: "en", isPublished: true,
+                       expectedUpdatedAt (EN aus Schritt 1),
                        sourceRepo, sourceRef, summary, ...)          → EN-Version updaten
 9. wikijs_get_page(path, locale) → updatedAt;
    wikijs_mark_verified(path, locale, sourceRepo, sourceRef,

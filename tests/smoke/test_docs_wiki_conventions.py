@@ -303,7 +303,31 @@ def test_the_checklist_covers_the_rules():
         assert expected in CHECKLIST
 
 
-def test_content_update_passes_expected_updated_at_against_concurrent_edits():
-    """#41: updating an existing live page's content must pass its updatedAt as
-    expectedUpdatedAt so a concurrent edit is not silently overwritten."""
-    assert "expectedUpdatedAt" in SKILL
+def test_the_replace_rule_explains_expected_updated_at_and_the_truncated_read():
+    """#41/#40: the rule sits where agents read how content is replaced, says where the
+    value comes from (the read the text is built on, not a fresh read before writing) and
+    what to do with a truncated read."""
+    rule = _flat(_section(COMMON, "### content ersetzt die GANZE Seite — kein Diff/Merge"))
+    assert "expectedUpdatedAt" in rule
+    assert "Nicht** der Wert eines frischen Lesens" in rule
+    assert "result.page.updatedAt" in rule
+    assert "truncated: true" in rule
+    assert "full=true" in rule
+    assert "derselben Locale" in rule
+
+
+def test_both_update_recipes_pass_expected_updated_at_to_every_content_write():
+    for heading in ("### Bestehende Doku updaten", "### Qualitaets-Upgrade"):
+        recipe = _section(COMMON, heading)
+        writes = recipe.count("wikijs_update_page(")
+        assert writes == 2, heading
+        assert recipe.count("expectedUpdatedAt") >= writes, heading
+        assert "truncated: true" in recipe, heading
+
+
+def test_the_skill_applies_the_rule_in_the_update_modes_and_the_publish_step():
+    modes = _flat(_section(SKILL, "### 5. Execute Documentation Workflow"))
+    assert "`updatedAt` je Seite und Sprache merken" in modes
+    assert "truncated: true" in modes
+    publish = _flat(_section(SKILL, "### 6. Publish (Anlegen als Draft, Freigabe, Veröffentlichen)"))
+    assert "expectedUpdatedAt" in publish

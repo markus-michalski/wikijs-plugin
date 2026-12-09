@@ -107,6 +107,59 @@ def test_tool_success_returns_structured_content(monkeypatch):
     assert result.structured_content["id"] == page_id
 
 
+def test_update_page_tool_passes_expected_updated_at_to_the_handler(monkeypatch):
+    """#41: the MCP parameter must reach pages.update_page. Dropping the wiring
+    would switch the concurrency guard off while every handler-level test stays green."""
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    seen: dict = {}
+
+    def _fake_update(client, **kwargs):
+        seen.update(kwargs)
+        return {"message": "ok"}
+
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
+    monkeypatch.setattr(server.pages, "update_page", _fake_update)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_update_page",
+                {"id": "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a", "isPublished": True,
+                 "expectedUpdatedAt": "2026-12-09T10:00:00.000Z"},
+            )
+
+    assert not asyncio.run(_call()).is_error
+    assert seen["expected_updated_at"] == "2026-12-09T10:00:00.000Z"
+
+
+def test_get_page_tool_passes_full_to_the_handler(monkeypatch):
+    """#40: the `full` parameter must reach pages.get_page."""
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    seen: dict = {}
+
+    def _fake_get(client, **kwargs):
+        seen.update(kwargs)
+        return {"id": "x"}
+
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
+    monkeypatch.setattr(server.pages, "get_page", _fake_get)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("wikijs_get_page", {"path": "a/b", "locale": "de-DE", "full": True})
+
+    assert not asyncio.run(_call()).is_error
+    assert seen["full"] is True
+
+
 def test_get_page_history_tool_requires_no_wikijs_client(monkeypatch):
     """wikijs_get_page_history is a local DB read — must work without ever
     touching _get_client()/Wiki.js credentials."""
