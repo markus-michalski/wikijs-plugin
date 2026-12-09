@@ -266,7 +266,7 @@ def test_docs_wiki_5a_rebuilds_the_inventory_instead_of_reusing_it():
 # --- discoverability ----------------------------------------------------------------------
 
 
-def test_skill_description_and_routing_mention_completeness():
+def test_skill_description_mentions_completeness():
     skill = _flat(SKILL_MD)
     frontmatter = skill[: skill.index("# Source Check")]
     assert "fehlt etwas in der Doku" in frontmatter
