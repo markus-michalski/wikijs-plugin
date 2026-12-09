@@ -228,6 +228,11 @@ def get_page(
         "localeRelations": page.get("localeRelations") or [],
         "createdAt": page.get("createdAt"),
         "updatedAt": page.get("updatedAt"),
+        # True when content over the read limit was cut (#40). A truncated read
+        # must be re-fetched with full=true before it is edited or verified; it
+        # must never be written back (validate_content refuses it).
+        "truncated": bool(page.get("truncated")),
+        "originalLength": page.get("originalLength"),
     }
 
 
@@ -363,7 +368,14 @@ def update_page(
     current_page: dict[str, Any] | None = None
 
     if resolved_id is None and path is not None:
-        current_page = client.get_page_by_path(path, locale)
+        # A content update needs the UNTRUNCATED current page so the shrink guard
+        # below compares against the real length, not a truncated-read length
+        # (#40). A metadata-only update keeps the cheaper truncated read.
+        current_page = (
+            client.get_page_by_path(path, locale, full=True)
+            if content is not None
+            else client.get_page_by_path(path, locale)
+        )
         if not current_page:
             raise ValueError(f"Page not found at path: {path}")
         resolved_id = current_page["id"]
@@ -373,10 +385,13 @@ def update_page(
 
     # Wiki.js 3 updates are partial (PATCH): only the fields passed are sent and
     # changed, so title/description/tags need no fetch-and-resend. The current
-    # page is only needed to guard against an accidental content overwrite.
+    # page is only needed to guard against an accidental content overwrite, and
+    # it is fetched untruncated (full=True) so the guard sees the real length —
+    # otherwise a near-100k rewrite of a 400k page would slip past the ratio
+    # check by comparing against the ~100k truncated read (#40).
     if content is not None:
         if current_page is None:
-            current_page = client.get_page_by_id(resolved_id)
+            current_page = client.get_page_by_id(resolved_id, full=True)
             if not current_page:
                 raise ValueError(f"Page not found with ID: {resolved_id}")
         _guard_against_content_shrink(
@@ -602,13 +617,27 @@ def get_page_version(
     if not version:
         raise ValueError(f"Version not found: {version_id}")
     meta = version.get("meta") or {}
-    return {
+    truncated = bool(version.get("truncated"))
+    result: dict[str, Any] = {
         **_version_summary(version),
         "content": version.get("content"),
         "description": meta.get("description"),
         "tags": meta.get("tags") or [],
         "publishState": meta.get("publishState"),
+        "truncated": truncated,
+        "originalLength": version.get("originalLength"),
     }
+    if truncated:
+        # The content is cut and carries the truncation marker, so update_page
+        # would refuse it — rolling such a version back through the tools cannot
+        # work. Say so plainly rather than hand back a body that silently fails
+        # the write (#40, rollback criterion).
+        result["note"] = (
+            "This version is larger than the read limit and is shown truncated. "
+            "It cannot be rolled back through wikijs_update_page (the truncated text "
+            "would be refused). Restore it from the Wiki.js UI instead."
+        )
+    return result
 
 
 def list_deleted_pages(client: WikiJsClient, *, locale: str = "en") -> dict[str, Any]:

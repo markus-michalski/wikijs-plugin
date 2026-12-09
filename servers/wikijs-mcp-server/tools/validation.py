@@ -6,6 +6,13 @@ import re
 # Maximum response size in characters to prevent overwhelming LLM context
 CHARACTER_LIMIT = 100_000
 
+# Sentinel the client appends when it cuts a read over CHARACTER_LIMIT. It is
+# detected again on every write (validate_content) so a truncated read is never
+# stored back over the full page, and in a read response via the `truncated`
+# flag. Named with the plugin and no spaces so it is extremely unlikely to occur
+# verbatim in genuine page content.
+TRUNCATION_MARKER = "[wikijs-plugin:content-truncated]"
+
 # Maximum content size in characters for write operations
 MAX_CONTENT_SIZE = 500_000
 
@@ -64,9 +71,22 @@ def validate_tags(tags: list[str]) -> list[str]:
 
 
 def validate_content(content: str) -> str:
-    """Validate page content (Markdown or HTML)."""
+    """Validate page content (Markdown or HTML).
+
+    Also refuses content that still carries the TRUNCATION_MARKER: that text is a
+    truncated read of a large page, and writing it back would overwrite the rest
+    of the page with the shortened copy (the data loss this guards against).
+    """
     if not (1 <= len(content) <= MAX_CONTENT_SIZE):
         raise ValueError(f"Content must not exceed {MAX_CONTENT_SIZE} characters")
+    if TRUNCATION_MARKER in content:
+        raise ValueError(
+            "Refusing to write content that still carries the truncation marker "
+            f"{TRUNCATION_MARKER}. This is a truncated read of a large page; writing "
+            "it back would overwrite the rest of the page with the shortened copy. "
+            "Re-read the whole page with wikijs_get_page(full=true, path=...) and send "
+            "the complete content."
+        )
     return content
 
 

@@ -152,6 +152,11 @@ und blockiert nichts, es zeigt Lücken.
    voller Command-Name) in einem Code-Span, einer Tabelle oder einer Überschrift steht. Ein
    generisches Wort im Fließtext (`enabled`, `index`) genügt nicht. Unterschiede zwischen DE und EN
    sind Sache von `translation-check`.
+
+   Kommt eine Seite mit `truncated: true` zurück (Inhalt über dem Leselimit, nur der Anfang), zählt
+   sie als **nicht vollständig gelesen**: erneut mit `wikijs_get_page(full=true, path=...)` laden,
+   bevor sie abgeglichen wird. Eine nur teilweise gelesene Seite wird nie als verifiziert markiert
+   (Schritt 6).
 3. **Bewerten**: Ein Punkt, der nirgends steht, ist **undokumentiert**. Der User entscheidet, ob die
    Seite ergänzt wird oder der Punkt bewusst intern bleibt; veröffentlicht und markiert wird in beiden
    Fällen, denn der Verified Ref beglaubigt die Behauptungen auf der Seite, nicht ihre Vollständigkeit

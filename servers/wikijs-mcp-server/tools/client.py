@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .validation import CHARACTER_LIMIT
+from .validation import CHARACTER_LIMIT, TRUNCATION_MARKER
 
 API_TIMEOUT = 30.0
 
@@ -176,11 +176,12 @@ class WikiJsClient:
                 break
         return pages, total
 
-    def get_page_by_id(self, page_id: str) -> dict[str, Any] | None:
+    def get_page_by_id(self, page_id: str, *, full: bool = False) -> dict[str, Any] | None:
+        """`full` keeps content above CHARACTER_LIMIT (e.g. for the update guard)."""
         response = self._send(
             "GET", self._pages_path(f"/{page_id}"), params={"withContent": "true"}
         )
-        return self._page_from_response(response)
+        return self._page_from_response(response, full=full)
 
     def get_page_by_path(
         self, path: str, locale: str = "en", *, full: bool = False
@@ -368,11 +369,23 @@ class WikiJsClient:
 
     @staticmethod
     def _truncate_content(page: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Cut content over CHARACTER_LIMIT, flag it, and append the marker notice.
+
+        The notice carries TRUNCATION_MARKER so a write of this text is refused
+        (validate_content), and the page gains `truncated`/`originalLength` so a
+        caller can tell a short page from a cut one. The notice points at the
+        real way to get the whole page (full read), not at the path access that
+        is truncated just the same.
+        """
         if page and page.get("content") and len(page["content"]) > CHARACTER_LIMIT:
             original_length = len(page["content"])
             page["content"] = (
                 page["content"][:CHARACTER_LIMIT]
-                + f"\n\n[Content truncated. Original length: {original_length} chars. "
-                "Use path-based access for full content.]"
+                + f"\n\n{TRUNCATION_MARKER} Content truncated after {CHARACTER_LIMIT} of "
+                f"{original_length} chars. Re-read the whole page with "
+                "wikijs_get_page(full=true, path=...) before editing; do NOT write this "
+                "truncated text back — it would overwrite the rest of the page."
             )
+            page["truncated"] = True
+            page["originalLength"] = original_length
         return page

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `wikijs_get_page` gains a `full` parameter for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
 
 ### Changed
 - Nothing yet
@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length, and a truncated version flags that it cannot be rolled back through the tools (#40)
 
 ### Security
 - Nothing yet

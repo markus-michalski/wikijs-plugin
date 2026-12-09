@@ -355,3 +355,11 @@ def test_docs_wiki_fallback_without_mcp_still_runs_source_check():
 
 def test_docs_wiki_offers_baseline_mode():
     assert "Baseline" in _read(DOCS_WIKI_SKILL)
+
+
+def test_skill_refuses_to_verify_a_truncated_read():
+    """#40: a page over the read limit comes back truncated. The skill must
+    re-read it full before comparing, and never mark a partial read verified."""
+    skill = _read(SKILL_MD)
+    assert "truncated: true" in skill
+    assert "full=true" in skill

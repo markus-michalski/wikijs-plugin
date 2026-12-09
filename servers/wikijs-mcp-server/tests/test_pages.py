@@ -9,12 +9,16 @@ from __future__ import annotations
 import sqlite3
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from tools import history, pages
+from tools.client import WikiJsClient
+from tools.validation import CHARACTER_LIMIT
 
 PID = "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"
 NEW_PID = "7c1f2a9e-5b34-4c0a-9d41-0e6a8b2f3d10"
 MISSING_PID = "00000000-0000-4000-8000-000000000000"
+SITE_ID = "40a75b1e-4ef8-44fe-9d65-92d7b0e243df"
 
 
 def make_client(**overrides) -> MagicMock:
@@ -731,3 +735,119 @@ class TestListTagsFilter:
     def test_limit_is_validated(self):
         with pytest.raises(ValueError):
             pages.list_tags(make_client(), limit=0)
+
+
+class TestUpdatePageLargeContentRoundTrip:
+    """#40: a large page read truncated and written back must not store the
+    shortened copy over the full page. Two independent defences:
+    the marker rejection, and the shrink guard comparing untruncated lengths."""
+
+    def test_writing_back_a_truncated_read_is_rejected(self):
+        from tools.validation import TRUNCATION_MARKER
+
+        client = make_client()
+        truncated_read = "x" * 100 + f"\n\n{TRUNCATION_MARKER} notice"
+        # confirm_content_shrink isolates the marker rejection from the shrink guard.
+        with pytest.raises(ValueError, match="truncation marker"):
+            pages.update_page(client, page_id=PID, content=truncated_read, confirm_content_shrink=True)
+        client.update_page.assert_not_called()
+
+    def test_shrink_guard_compares_against_untruncated_content(self):
+        """The exact data-loss scenario: a 400k page, a ~100k rewrite. It must be
+        blocked — far less than half the real length — even though a truncated
+        read of that page is itself only ~100k."""
+        from tools.validation import CHARACTER_LIMIT
+
+        full_page = {
+            "id": PID, "path": "test/page", "title": "T",
+            "content": "y" * (CHARACTER_LIMIT * 4), "locale": "en",
+        }
+        client = make_client(get_page_by_id=MagicMock(return_value=full_page))
+        new_content = "z" * (CHARACTER_LIMIT - 10)  # ~100k, no marker, < 50% of 400k
+        with pytest.raises(ValueError, match="Refusing update"):
+            pages.update_page(client, page_id=PID, content=new_content)
+        client.update_page.assert_not_called()
+
+    def test_guard_fetches_untruncated_page(self):
+        full_page = {"id": PID, "path": "test/page", "title": "T", "content": "y" * 500, "locale": "en"}
+        client = make_client(get_page_by_id=MagicMock(return_value=full_page))
+        pages.update_page(client, page_id=PID, content="y" * 480)
+        client.get_page_by_id.assert_called_with(PID, full=True)
+
+    def test_guard_fetches_untruncated_page_when_resolved_by_path(self):
+        full_page = {"id": PID, "path": "test/page", "title": "T", "content": "y" * 500, "locale": "en"}
+        client = make_client(get_page_by_path=MagicMock(return_value=full_page))
+        pages.update_page(client, path="test/page", locale="en", content="y" * 480)
+        client.get_page_by_path.assert_called_with("test/page", "en", full=True)
+
+
+class TestLargePageRealClientRoundTrip:
+    """End-to-end over a real WikiJsClient + MockTransport (no MagicMock): the
+    exact #40 repro — read a 400k page (served cut), change one char, write it
+    back — must be refused, and no PATCH must reach Wiki.js."""
+
+    def _client(self, content: str) -> tuple[WikiJsClient, list[httpx.Request]]:
+        page = {"id": PID, "path": "big/page", "title": "Big", "locale": "en", "content": content}
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            if request.method == "GET" and request.url.path.endswith(f"/pages/{PID}"):
+                return httpx.Response(200, json=page)
+            return httpx.Response(404, json={"message": "no route"})
+
+        client = WikiJsClient(
+            "https://wiki.example.com", "t",
+            transport=httpx.MockTransport(handler), site_id=SITE_ID,
+        )
+        return client, seen
+
+    def test_reading_then_writing_back_a_large_page_is_refused(self):
+        client, seen = self._client("A" * (CHARACTER_LIMIT * 4))
+
+        read = pages.get_page(client, page_id=PID)
+        assert read["truncated"] is True
+        assert read["originalLength"] == CHARACTER_LIMIT * 4
+
+        edited = read["content"] + "!"  # "change one char", marker still present
+        with pytest.raises(ValueError, match="truncation marker"):
+            pages.update_page(client, page_id=PID, content=edited, confirm_content_shrink=True)
+
+        assert not any(r.method == "PATCH" for r in seen)
+
+
+class TestGetPageTruncationFlags:
+    def test_exposes_truncated_and_original_length(self):
+        truncated_page = {
+            "id": PID, "path": "test/page", "title": "T", "content": "x" * 10 + " notice",
+            "truncated": True, "originalLength": 400000, "locale": "en",
+        }
+        client = make_client(get_page_by_id=MagicMock(return_value=truncated_page))
+        result = pages.get_page(client, page_id=PID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == 400000
+
+    def test_defaults_to_not_truncated_for_a_normal_page(self):
+        result = pages.get_page(make_client(), page_id=PID)
+        assert result["truncated"] is False
+        assert result["originalLength"] is None
+
+
+class TestGetPageVersionTruncation:
+    def test_truncated_version_is_flagged_and_notes_rollback_limit(self):
+        version = {
+            "id": "v1", "content": "x" * 100 + " notice",
+            "truncated": True, "originalLength": 400000, "meta": {},
+        }
+        client = make_client(get_version=MagicMock(return_value=version))
+        result = pages.get_page_version(client, version_id="v1", page_id=PID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == 400000
+        assert "UI" in result["note"]
+
+    def test_normal_version_has_no_note_and_is_not_flagged(self):
+        version = {"id": "v1", "content": "short", "meta": {"description": "d"}}
+        client = make_client(get_version=MagicMock(return_value=version))
+        result = pages.get_page_version(client, version_id="v1", page_id=PID)
+        assert result["truncated"] is False
+        assert "note" not in result

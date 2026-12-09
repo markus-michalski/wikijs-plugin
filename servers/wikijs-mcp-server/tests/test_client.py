@@ -510,3 +510,31 @@ class TestRenderPage:
         client, _ = make_client({self.route: httpx.Response(503, json={"message": "Puppeteer extension missing"})})
         with pytest.raises(WikiJsError, match="Puppeteer"):
             client.render_page(PAGE_ID)
+
+
+class TestTruncationFlags:
+    """A cut read is flagged so callers can tell a short page from a truncated
+    one, and a full read is never cut — the guard the update path relies on (#40)."""
+
+    def test_truncated_read_by_id_sets_flag_and_original_length(self):
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID)
+        assert result["truncated"] is True
+        assert result["originalLength"] == CHARACTER_LIMIT + 500
+        assert len(result["content"]) < len(long_content)
+
+    def test_full_read_by_id_is_untruncated_and_unflagged(self):
+        long_content = "x" * (CHARACTER_LIMIT + 500)
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": long_content}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID, full=True)
+        assert result["content"] == long_content
+        assert not result.get("truncated")
+
+    def test_short_page_is_not_flagged(self):
+        page = {"id": PAGE_ID, "path": "a", "title": "A", "locale": "en", "content": "short"}
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{PAGE_ID}": page})
+        result = client.get_page_by_id(PAGE_ID)
+        assert "truncated" not in result
