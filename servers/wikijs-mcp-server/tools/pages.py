@@ -1,4 +1,4 @@
-"""Business logic for the wikijs_* MCP tools (port of the TS src/tools/*.ts handlers)."""
+"""Business logic for the wikijs_* MCP tools: validate the input, call the client, shape the result."""
 from __future__ import annotations
 
 import sys
@@ -34,6 +34,28 @@ def _reason(summary: str) -> str | None:
     return summary.strip()[:_MAX_REASON_LENGTH] or None
 
 
+def _validate_target(
+    page_id: str | None, path: str | None, locale: str
+) -> tuple[str | None, str | None, str]:
+    """Validate how a tool names its page: an ID, a path, or both, plus the locale."""
+    locale = validate_locale(locale)
+    if page_id is not None:
+        page_id = validate_page_id(page_id)
+    if path is not None:
+        path = validate_path(path)
+    if page_id is None and path is None:
+        raise ValueError('Either "id" or "path" must be provided')
+    return page_id, path, locale
+
+
+def _id_for_path(client: WikiJsClient, path: str, locale: str) -> str:
+    """The ID of the page at an already validated path + locale."""
+    page = client.get_page_by_path(path, locale)
+    if not page:
+        raise ValueError(f"Page not found at path: {path}")
+    return page["id"]
+
+
 def _resolve_page_id(
     client: WikiJsClient, page_id: str | None, path: str | None, locale: str
 ) -> str:
@@ -42,10 +64,7 @@ def _resolve_page_id(
         return validate_page_id(page_id)
     if path is None:
         raise ValueError('Either "id" or "path" must be provided')
-    page = client.get_page_by_path(validate_path(path), validate_locale(locale))
-    if not page:
-        raise ValueError(f"Page not found at path: {path}")
-    return page["id"]
+    return _id_for_path(client, validate_path(path), validate_locale(locale))
 
 
 _BRIEF_FIELDS = ("id", "path", "title", "locale", "publishState", "updatedAt")
@@ -199,13 +218,7 @@ def get_page(
     full: bool = False,
 ) -> dict[str, Any]:
     """`full` returns the content untruncated, by id or by path."""
-    locale = validate_locale(locale)
-    if page_id is not None:
-        page_id = validate_page_id(page_id)
-    if path is not None:
-        path = validate_path(path)
-    if page_id is None and path is None:
-        raise ValueError('Either "id" or "path" must be provided')
+    page_id, path, locale = _validate_target(page_id, path, locale)
 
     if page_id is not None:
         page = client.get_page_by_id(page_id, full=True) if full else client.get_page_by_id(page_id)
@@ -246,6 +259,7 @@ def list_pages(
     locale: str | None = None,
     limit: int = DEFAULT_PAGE_LIMIT,
     offset: int = 0,
+    publish_state: bool = True,
 ) -> dict[str, Any]:
     if locale is not None:
         locale = validate_locale(locale)
@@ -254,7 +268,7 @@ def list_pages(
     if offset < 0:
         raise ValueError("offset must be >= 0")
 
-    result = client.list_pages(locale, limit, offset)
+    result = client.list_pages(locale, limit, offset, publish_state=publish_state)
     pages, total = result["pages"], result["total"]
 
     page_list = [
@@ -403,15 +417,9 @@ def update_page(
     expected_updated_at: str | None = None,
     locale_relations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    locale = validate_locale(locale)
+    page_id, path, locale = _validate_target(page_id, path, locale)
     # An empty string means "not given" (an LLM may pass "" for no value).
     expected_updated_at = (expected_updated_at or "").strip() or None
-    if page_id is not None:
-        page_id = validate_page_id(page_id)
-    if path is not None:
-        path = validate_path(path)
-    if page_id is None and path is None:
-        raise ValueError('Either "id" or "path" must be provided')
     if content is not None:
         content = validate_content(content)
     if title is not None:
@@ -570,19 +578,9 @@ def get_verified_refs(*, path: str | None = None, locale: str | None = None) -> 
 def delete_page(
     client: WikiJsClient, *, page_id: str | None = None, path: str | None = None, locale: str = "en"
 ) -> dict[str, Any]:
-    locale = validate_locale(locale)
-    if page_id is not None:
-        page_id = validate_page_id(page_id)
-    if path is not None:
-        path = validate_path(path)
-    if page_id is None and path is None:
-        raise ValueError('Either "id" or "path" must be provided')
-
+    page_id, path, locale = _validate_target(page_id, path, locale)
     if page_id is None:
-        page = client.get_page_by_path(path, locale)  # type: ignore[arg-type]
-        if not page:
-            raise ValueError(f"Page not found at path: {path}")
-        page_id = page["id"]
+        page_id = _id_for_path(client, path, locale)  # type: ignore[arg-type]
 
     result = client.delete_page(page_id)
     return {
@@ -601,22 +599,13 @@ def move_page(
     destination_locale: str = "en",
     update_links: bool = False,
 ) -> dict[str, Any]:
-    locale = validate_locale(locale)
     destination_locale = validate_locale(destination_locale)
     destination_path = validate_path(destination_path)
-    if page_id is not None:
-        page_id = validate_page_id(page_id)
-    if path is not None:
-        path = validate_path(path)
-    if page_id is None and path is None:
-        raise ValueError('Either "id" or "path" must be provided')
+    page_id, path, locale = _validate_target(page_id, path, locale)
 
     source_path = path
     if page_id is None:
-        page = client.get_page_by_path(source_path, locale)  # type: ignore[arg-type]
-        if not page:
-            raise ValueError(f"Page not found at path: {source_path}")
-        page_id = page["id"]
+        page_id = _id_for_path(client, source_path, locale)  # type: ignore[arg-type]
 
     result = client.move_page(page_id, destination_path, destination_locale, update_links=update_links)
     return {

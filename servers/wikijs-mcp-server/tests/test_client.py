@@ -337,6 +337,20 @@ class TestListPages:
         assert [p["id"] for p in result["pages"]] == ["d"]
         assert all(r.url.params["locales"] == "de-DE" for r in rec.calls(self.route))
 
+    def test_the_draft_scan_runs_once_per_listing(self):
+        client, rec = make_client({self.route: self._handler(self._pages(250), drafts={"1"})})
+        client.list_pages(limit=200)
+        drafts = [r for r in rec.calls(self.route) if r.url.params.get("publishState") == "draft"]
+        # One scan of all drafts, however many chunks the listing itself needed.
+        assert [r.url.params["offset"] for r in drafts] == ["0"]
+
+    def test_publish_state_can_be_skipped_to_save_the_draft_scan(self):
+        client, rec = make_client({self.route: self._handler(self._pages(3), drafts={"1"})})
+        result = client.list_pages(publish_state=False)
+        assert [p["id"] for p in result["pages"]] == ["0", "1", "2"]
+        assert all("isPublished" not in p for p in result["pages"])
+        assert all("publishState" not in r.url.params for r in rec.calls(self.route))
+
     def test_drafts_are_marked_not_published(self):
         client, _ = make_client({self.route: self._handler(self._pages(3), drafts={"1"})})
         flags = {p["id"]: p["isPublished"] for p in client.list_pages()["pages"]}

@@ -72,7 +72,7 @@ def test_tool_error_is_wrapped_not_raised(monkeypatch):
     """A ValueError raised inside a tool handler (e.g. missing id/path) must
     come back as an MCP error result, not propagate as a Python exception —
     verifies pages.py can rely on plain `raise ValueError(...)` without a
-    hand-rolled error handler (unlike the original TS handleToolError)."""
+    hand-rolled error handler."""
     from mcp.client import Client
     from server import mcp
 

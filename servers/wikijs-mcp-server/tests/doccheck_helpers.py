@@ -49,7 +49,9 @@ class FakeWiki:
         path, locale = key
         return {"id": "a" * 32, "path": path, "locale": locale, "title": path, **self.pages[key]}
 
-    def list_pages(self, locale: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    def list_pages(
+        self, locale: str | None = None, limit: int = 100, offset: int = 0, publish_state: bool = True
+    ) -> dict[str, Any]:
         keys = sorted(self.pages)
         return {"pages": [self._page(k) for k in keys[offset:offset + limit]], "total": len(keys)}
 

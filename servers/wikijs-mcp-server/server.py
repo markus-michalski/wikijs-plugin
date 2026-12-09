@@ -1,9 +1,9 @@
 """Wiki.js MCP Server.
 
 Provides Model Context Protocol (MCP) tools for interacting with the Wiki.js 3
-REST API. Tool names, parameters, and descriptions mirror the original
-TypeScript implementation (wikijs-mcp-server v2.0.1) so existing docs/callers
-keep working unchanged.
+REST API. Each tool validates its input and delegates to `tools/pages.py`; the
+tool docstrings below are what the model reads, so keep them in step with the
+validation in `tools/validation.py`.
 """
 from __future__ import annotations
 

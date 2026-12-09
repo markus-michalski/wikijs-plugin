@@ -216,17 +216,26 @@ class WikiJsClient:
     # ------------------------------------------------------------------
 
     def list_pages(
-        self, locale: str | None = None, limit: int = 100, offset: int = 0
+        self,
+        locale: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        publish_state: bool = True,
     ) -> dict[str, Any]:
         """List pages. Wiki.js 3's list route is a stub, so this pages through search.
 
         Search results carry no publish state, so the drafts are fetched with a second,
         `publishState=draft` filtered search and used to set `isPublished` on each entry.
+        That scan covers every draft on each call, so a caller that walks the whole wiki
+        chunk by chunk and does not need `isPublished` passes `publish_state=False`.
         """
         pages, total = self._search_listing(locale, offset, limit)
-        drafts = {p["id"] for p in self._search_listing(locale, 0, None, publish_state="draft")[0]}
-        for page in pages:
-            page["isPublished"] = page["id"] not in drafts
+        if publish_state:
+            drafts = {
+                p["id"] for p in self._search_listing(locale, 0, None, publish_state="draft")[0]
+            }
+            for page in pages:
+                page["isPublished"] = page["id"] not in drafts
         return {"pages": pages, "total": total}
 
     def _search_listing(

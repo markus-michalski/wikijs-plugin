@@ -48,7 +48,8 @@ def list_all_pages(client: Any) -> list[dict[str, Any]]:
     found: dict[Key, dict[str, Any]] = {}
     offset = 0
     while True:
-        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=offset)
+        # The plan never reads isPublished; skipping it spares a full draft search per chunk.
+        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=offset, publish_state=False)
         for page in result["pages"]:
             found[(page["path"], page["locale"])] = page
         offset += len(result["pages"])

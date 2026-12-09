@@ -1,4 +1,4 @@
-"""Tests for input validation (port of the TS Zod schema constraints)."""
+"""Tests for the input validation in tools/validation.py."""
 from __future__ import annotations
 
 from pathlib import Path

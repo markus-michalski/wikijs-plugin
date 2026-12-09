@@ -253,7 +253,7 @@ def test_a_transient_api_error_on_one_page_blocks_only_that_page(root):
 
 def test_a_repeated_listing_entry_does_not_hide_a_missing_page():
     class Shifting(FakeWiki):
-        def list_pages(self, locale=None, limit=100, offset=0):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
             return {"pages": [self._page(("a", "de"))] * 2, "total": 2}
 
     with pytest.raises(RuntimeError, match="incomplete: 1 of 2"):
@@ -504,9 +504,26 @@ def test_the_listing_is_read_completely():
     assert len(planner.list_all_pages(wiki)) == 450
 
 
+def test_the_listing_does_not_scan_for_drafts():
+    """The plan never reads isPublished, so every 100-page chunk would pay for a full
+    draft search for nothing."""
+    asked = []
+
+    class Recording(FakeWiki):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
+            asked.append(publish_state)
+            return super().list_pages(locale, limit, offset)
+
+    wiki = Recording({(f"p/{n:03}", "de"): "x" for n in range(250)})
+
+    assert len(planner.list_all_pages(wiki)) == 250
+    assert len(asked) > 1, "the listing should need several chunks for this test to mean anything"
+    assert set(asked) == {False}
+
+
 def test_an_incomplete_listing_is_an_error():
     class Short(FakeWiki):
-        def list_pages(self, locale=None, limit=100, offset=0):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
             return {"pages": [], "total": 3}
 
     with pytest.raises(RuntimeError, match="incomplete"):

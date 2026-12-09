@@ -258,26 +258,45 @@ class _Check:
         fingerprint = _fingerprint(project, self.settings)
         todo = [page for page in project.to_check if page_file(page) in self.revisions]
         wanted = {page_file(page) for page in todo}
-        # An earlier batch counts as long as one of its pages or findings still applies.
-        self.records = [
+        self.records = self._carried_over(earlier, fingerprint)
+        self.result.earlier = {file for record in self.records for file in self._answered(record)}
+        resumable = self._resumable(wanted)
+        new = self._new_batches(todo, resumable, fingerprint)
+        self.records += new
+        state.save(self.state_file, project.repo, self.records)
+        for record in self.records:
+            self._withdraw(record)
+        self._complete_all(resumable + new, work, project.checkout, project.target.sha)
+        self._judge_pages(wanted)
+
+    def _carried_over(self, earlier: Sequence[Record], fingerprint: str) -> list[Record]:
+        """The earlier batches that still count: one of their pages or findings still applies."""
+        return [
             record
             for record in earlier
             if _usable(record)
             and record["fingerprint"] == fingerprint
             and (self._unchanged(record) or self._current_findings(record))
         ]
-        self.result.earlier = {file for record in self.records for file in self._answered(record)}
-        # An unfinished batch is only worth finishing while all its pages still need the answers
-        # it holds: a verification newer than one of them means asking from the start.
-        resumable = [
+
+    def _resumable(self, wanted: set[str]) -> list[Record]:
+        """Unfinished batches worth finishing.
+
+        Only while all their pages still need the answers they hold: a verification newer
+        than one of them means asking from the start.
+        """
+        return [
             record
             for record in self.records
             if _missing(record)
             and set(record["pages"]) <= (wanted & self._unchanged(record)) - self.result.earlier
             and not self._outdated(record)
         ]
+
+    def _new_batches(self, todo: Sequence[PagePlan], resumable: Sequence[Record], fingerprint: str) -> list[Record]:
+        """Fresh batches for the pages that neither a finished nor a resumable batch covers."""
         covered = self.result.earlier.union(*(record["pages"] for record in resumable))
-        new = [
+        return [
             {
                 "fingerprint": fingerprint,
                 "pages": {file: self.revisions[file] for file in files},
@@ -286,13 +305,11 @@ class _Check:
             for batch in _batches([page for page in todo if page_file(page) not in covered])
             if (files := [page_file(page) for page in batch])
         ]
-        self.records += new
-        state.save(self.state_file, project.repo, self.records)
-        for record in self.records:
-            self._withdraw(record)
-        unfinished = resumable + new
+
+    def _complete_all(self, unfinished: Sequence[Record], work: Path, checkout: Path, sha: str) -> None:
+        """Ask for the missing answers of every unfinished batch, withdrawing after each."""
         if unfinished:
-            projects.clone_at(project.checkout, project.target.sha, work / "repo")
+            projects.clone_at(checkout, sha, work / "repo")
             shutil.copyfile(SPEC, work / "spec.md")
         for record in unfinished:
             try:
@@ -304,7 +321,6 @@ class _Check:
                     self._withdraw(record)
                 raise
             self._withdraw(record)
-        self._judge_pages(wanted)
 
     def _complete(self, record: Record, work: Path) -> None:
         files = list(record["pages"])

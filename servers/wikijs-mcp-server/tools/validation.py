@@ -1,4 +1,4 @@
-"""Input validation for Wiki.js MCP tools (port of the TS Zod schema constraints)."""
+"""Input validation for the Wiki.js MCP tools: limits and patterns for ids, paths, locales, text and tags."""
 from __future__ import annotations
 
 import re
