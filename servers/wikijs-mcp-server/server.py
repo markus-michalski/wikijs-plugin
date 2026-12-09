@@ -19,6 +19,11 @@ mcp = MCPServer("wikijs-mcp")
 
 _client: WikiJsClient | None = None
 
+# A tool call waits for the wiki while the user waits for the answer. Three retries of a
+# 30 s timeout would block it for about two minutes; one covers a short hiccup. The
+# unattended doc-check keeps the client's default.
+CHAT_MAX_RETRIES = 1
+
 
 def _get_client() -> WikiJsClient:
     """Lazily construct the Wiki.js client on first tool call.
@@ -31,7 +36,9 @@ def _get_client() -> WikiJsClient:
     global _client
     if _client is None:
         api_url, api_token = load_credentials()
-        _client = WikiJsClient(api_url, api_token, site_id=load_site_id())
+        _client = WikiJsClient(
+            api_url, api_token, site_id=load_site_id(), max_retries=CHAT_MAX_RETRIES
+        )
     return _client
 
 

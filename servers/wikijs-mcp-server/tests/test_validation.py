@@ -41,8 +41,8 @@ class TestValidateLocale:
 
 class TestValidateDescription:
     def test_the_limit_is_the_wikijs_3_column_size(self):
-        # Wiki.js 3 stores the description in a VARCHAR(255) column; a longer value
-        # fails on publish with "Data too long for column 'description'".
+        # Wiki.js 3 stores the description in a VARCHAR(255) column; a longer value is
+        # rejected by the database on publish.
         assert MAX_DESCRIPTION_LENGTH == 255
 
     @pytest.mark.parametrize("length", [1, 250, 255])

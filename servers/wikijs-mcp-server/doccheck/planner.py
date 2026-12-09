@@ -74,6 +74,9 @@ def _state(
         updated_at = pages.get_page(client, path=path, locale=locale).get("updatedAt")
     except (ValueError, WikiJsError) as error:
         # A transient API error on one page blocks only that page, not the whole plan.
+        # One that hits every page (a rejected login, an unreachable wiki) stops the plan.
+        if isinstance(error, WikiJsError) and error.systemic:
+            raise
         return PagePlan(path, locale, "blocked", f"not readable: {error}")
     if verified["page_updated_at"] != updated_at:
         return PagePlan(path, locale, "check", "page changed since verification")

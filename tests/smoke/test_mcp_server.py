@@ -1,11 +1,10 @@
 """Smoke: the MCP server registers exactly the tools it defines.
 
-The expected tool set is NOT hardcoded here — an outdated partial list of 10 of
-the 16 tools was the bug this file used to carry. Instead it is derived from a
-single source of truth, the @mcp.tool()-decorated functions in server.py, and
-cross-checked against what the server actually registers at runtime. A tool added
-to or removed from server.py needs no edit here; a tool that is defined but fails
-to register (or a registration with no matching definition) fails the test.
+The expected tool set is not hardcoded here, so it cannot go stale. It is derived
+from a single source of truth, the @mcp.tool()-decorated functions in server.py,
+and cross-checked against what the server actually registers at runtime. A tool
+added to or removed from server.py needs no edit here; a tool that is defined but
+fails to register (or a registration with no matching definition) fails the test.
 """
 from __future__ import annotations
 

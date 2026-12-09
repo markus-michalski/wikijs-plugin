@@ -251,6 +251,32 @@ def test_a_transient_api_error_on_one_page_blocks_only_that_page(root):
     assert "not readable" in project.pages[0].reason
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        WikiJsError("Wiki.js API error (HTTP 401)", status_code=401),
+        WikiJsError("Wiki.js API error (HTTP 403)", status_code=403),
+        WikiJsError("Wiki.js API request failed: refused", systemic=True),
+    ],
+    ids=["401", "403", "unreachable"],
+)
+def test_a_failure_that_hits_every_page_stops_the_plan(root, error):
+    """An expired token or an unreachable wiki is not a problem of one page. Marking every
+    page 'not readable' would end a run that looks fine and has done nothing."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+
+    def boom(path, locale="en", *, full=False):
+        raise error
+
+    wiki.get_page_by_path = boom  # type: ignore[method-assign]
+
+    with pytest.raises(WikiJsError):
+        planner.build_plan(listing, root, client=wiki, fetch=False)
+
+
 def test_a_repeated_listing_entry_does_not_hide_a_missing_page():
     class Shifting(FakeWiki):
         def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
@@ -505,7 +531,7 @@ def test_the_listing_is_read_completely():
 
 
 def test_the_listing_does_not_scan_for_drafts():
-    """The plan never reads isPublished, so every 100-page chunk would pay for a full
+    """The plan never reads isPublished, so every chunk of the listing would pay for a full
     draft search for nothing."""
     asked = []
 

@@ -102,6 +102,12 @@ class ProjectResult:
     earlier: set[str] = field(default_factory=set)  # page files answered by an earlier run
 
 
+def state_file_for(report: Path) -> Path:
+    """The state shared between runs: it lies next to the run's report directory, so that
+    a report at `<reports>/<run>/<project>.md` has its state at `<reports>/state.json`."""
+    return report.parent.parent / state.FILE_NAME
+
+
 def _check_prompt(project: ProjectPlan, files: Sequence[str]) -> str:
     assert project.target
     listed = "\n".join(f"- {file}" for file in files)
@@ -203,6 +209,10 @@ def _write_pages(project: ProjectPlan, client: Any, destination: Path) -> dict[s
             fetched = pages.get_page(client, path=page.path, locale=page.locale, full=True)
         except (ValueError, WikiJsError) as error:
             # A transient API error on one page blocks only that page, not the project.
+            # One that hits every page (a rejected login, an unreachable wiki) is the
+            # project's error: marking each page unreadable would hide it.
+            if isinstance(error, WikiJsError) and error.systemic:
+                raise
             page.reason = f"not readable: {error}"
             continue
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -242,7 +252,7 @@ class _Check:
         self.ask = ask
         self.settings = settings
         self.result = result
-        self.state_file = result.report.parent.parent / state.FILE_NAME
+        self.state_file = state_file_for(result.report)
         self.files = {page_file(page): page for page in project.pages}
         self.records: list[Record] = []
         self.revisions: dict[str, str] = {}

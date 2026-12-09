@@ -17,17 +17,40 @@ API_TIMEOUT = 30.0
 # The search endpoint caps `limit` at 100.
 _SEARCH_CHUNK = 100
 
-# An unattended run is long, so a single transient failure must not abort it.
-# Only idempotent requests are retried: replaying a POST could create a page twice.
+# An unattended run is long, so a single transient failure must not abort it. What may
+# be replayed depends on whether the first try could already have changed something:
+# - reads are always safe to replay;
+# - a PUT or DELETE is replayed only on a status that says the server did not process it
+#   (429, 503). After a timeout, 502 or 504 it may have, and the replay of a delete would
+#   answer 404 and report a successful delete as an error;
+# - a POST is never replayed (it could create a page twice);
+# - a refused connection is replayed for every method: nothing was sent.
 MAX_RETRIES = 3
 BACKOFF_BASE = 0.5  # seconds, doubled each retry: 0.5, 1.0, 2.0
 MAX_BACKOFF = 30.0  # cap for the backoff and for a hostile Retry-After header
-_RETRY_STATUS = frozenset({429, 502, 503, 504})
-_IDEMPOTENT_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
+_UNPROCESSED_STATUS = frozenset({429, 503})
+_RETRY_STATUS = _UNPROCESSED_STATUS | {502, 504}
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_REPLAYABLE_WRITES = frozenset({"PUT", "DELETE"})
+# A rejected login fails every request, not just one page.
+_SYSTEMIC_STATUS = frozenset({401, 403})
 
 
 class WikiJsError(Exception):
-    """Raised when a Wiki.js API request fails."""
+    """Raised when a Wiki.js API request fails.
+
+    `status_code` is the HTTP status when the wiki answered. `systemic` marks a failure
+    that will hit every request (a rejected login, an unreachable wiki), as opposed to
+    one that may concern a single page, so a long run knows when to stop instead of
+    marking every remaining page as unreadable.
+    """
+
+    def __init__(
+        self, message: str, *, status_code: int | None = None, systemic: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.systemic = systemic or status_code in _SYSTEMIC_STATUS
 
 
 def path_hash(path: str) -> str:
@@ -102,33 +125,53 @@ class WikiJsClient:
     ) -> httpx.Response:
         """Send a request to ``{base_url}/_api{path}``; raise on any HTTP error except 404.
 
-        Idempotent requests are retried on a timeout and on 429/502/503/504, a bounded
-        number of times, waiting a ``Retry-After`` the server gives or an exponential
-        backoff otherwise. A non-idempotent request (POST) is never replayed.
+        A failed try is repeated a bounded number of times (see the notes at
+        ``MAX_RETRIES`` for what may be replayed), waiting a ``Retry-After`` the server
+        gives or an exponential backoff otherwise.
         """
         url = f"{self._base_url}/_api{path}"
-        retriable = method.upper() in _IDEMPOTENT_METHODS
+        verb = method.upper()
         attempt = 0
         while True:
             try:
                 response = self._client.request(method, url, params=params, json=json)
             except httpx.TimeoutException as exc:
-                if retriable and attempt < self._max_retries:
+                # A timeout while connecting sent nothing; one while reading may have been processed.
+                if (
+                    isinstance(exc, httpx.ConnectTimeout) or verb in _READ_METHODS
+                ) and attempt < self._max_retries:
                     self._sleep(self._backoff(attempt, None))
                     attempt += 1
                     continue
                 raise WikiJsError("Request timed out. Please try again.") from exc
+            except httpx.ConnectError as exc:
+                if attempt < self._max_retries:
+                    self._sleep(self._backoff(attempt, None))
+                    attempt += 1
+                    continue
+                raise WikiJsError(f"Wiki.js API request failed: {exc}", systemic=True) from exc
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 raise WikiJsError(f"Wiki.js API request failed: {exc}") from exc
 
-            if response.status_code in _RETRY_STATUS and retriable and attempt < self._max_retries:
+            if attempt < self._max_retries and self._worth_replaying(verb, response.status_code):
                 self._sleep(self._backoff(attempt, response.headers.get("Retry-After")))
                 attempt += 1
                 continue
 
             if response.status_code >= 400 and response.status_code != 404:
-                raise WikiJsError(self._describe_error(response))
+                raise WikiJsError(
+                    self._describe_error(response), status_code=response.status_code
+                )
             return response
+
+    @staticmethod
+    def _worth_replaying(verb: str, status: int) -> bool:
+        """Whether a request that got this status may be sent again."""
+        if verb in _READ_METHODS:
+            return status in _RETRY_STATUS
+        if verb in _REPLAYABLE_WRITES:
+            return status in _UNPROCESSED_STATUS
+        return False
 
     def _backoff(self, attempt: int, retry_after: str | None) -> float:
         """Seconds to wait before the next try: the server's Retry-After if it sent one,
@@ -144,7 +187,9 @@ class WikiJsClient:
         if not value:
             return None
         value = value.strip()
-        if value.isdigit():
+        # isascii: httpx decodes headers as latin-1, and "²".isdigit() is True
+        # although float() cannot read it.
+        if value.isascii() and value.isdigit():
             return float(value)
         try:
             when = parsedate_to_datetime(value)
@@ -160,7 +205,7 @@ class WikiJsClient:
         """Like `_send`, but 404 is an error too and the JSON body is returned."""
         response = self._send(method, path, **kwargs)
         if response.status_code == 404:
-            raise WikiJsError(self._describe_error(response))
+            raise WikiJsError(self._describe_error(response), status_code=404)
         if response.status_code == 204 or not response.content:
             return {"ok": True}
         return self._json(response)

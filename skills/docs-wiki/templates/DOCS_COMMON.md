@@ -872,8 +872,8 @@ EN: "[Short description] for [Platform] - [Main features comma-separated]"
 
 **Max 250 Zeichen** (Sicherheitsmarge). Keine Emojis.
 
-Die Wiki.js-`description`-Spalte ist ein MySQL `VARCHAR(255)` — laengere Beschreibungen
-scheitern beim Publish mit `Data too long for column 'description'`. `wikijs_create_page` und
-`wikijs_update_page` lehnen deshalb alles ueber 255 Zeichen schon vor dem Request ab. Die 250 sind
+Die Wiki.js-`description`-Spalte ist ein `VARCHAR(255)` — laengere Beschreibungen weist die
+Datenbank beim Publish ab. `wikijs_create_page` und `wikijs_update_page` lehnen deshalb alles
+ueber 255 Zeichen schon vor dem Request ab. Die 250 sind
 eine Sicherheitsmarge unter diesem Limit. Vor jedem Create/Update die Zeichenzahl pruefen und bei
 > 250 aggressiv kuerzen (Aufzaehlungen/Klammerlisten zuerst streichen).

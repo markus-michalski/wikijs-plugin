@@ -18,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
 - `httpx` and `python-dotenv` now have an upper major bound in `requirements.txt`, so the eager setup upgrade stays within a tested major (#42)
-- The state, knowledge and tool-registration smoke tests now check what the plugin really ships: local data stays in the user data directory, the shipped templates and glossary are intact, and the registered MCP tools match the tools `server.py` defines (#46)
 - The `doc-check` plan no longer runs a full draft search for every chunk of the page listing, which saves a request per 200 pages on a large wiki. Internally the page check was split into smaller steps, the tools share one page lookup, and the plugin's `.mcp.json` no longer overrides `CLAUDE_PLUGIN_ROOT` with a fixed path that nothing read (#47)
 - `/wikijs-plugin:setup` now syncs dependencies with an eager upgrade (`--upgrade --upgrade-strategy eager`), so re-running it refreshes already-installed indirect dependencies; run setup again after updating the plugin (#42)
 
@@ -30,12 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length and, for pages over the read limit, also refuses a shorter rewrite that lost the page's ending, and a truncated version flags that it cannot be rolled back through the tools (#40)
-
-- API requests that are safe to repeat (everything except creating a page) are retried a few times on a timeout and on HTTP 429, 502, 503 and 504, waiting for the server's `Retry-After` if it sends one, so a short outage no longer aborts a long `doc-check` run (#44)
-- A page that cannot be read no longer aborts a whole `doc-check` plan or project: it is reported as not readable and the run continues, and a state entry that is missing data is treated as outdated instead of crashing the run (#44)
+- A short outage of the wiki no longer aborts a long `doc-check` run. Reads are retried on a timeout and on HTTP 429, 502, 503 and 504, a refused connection is retried for every request, and moving or deleting a page is retried only on 429 and 503, where the wiki did not process it. A server-sent `Retry-After` is honoured, otherwise the wait doubles from half a second, never beyond 30 seconds. `doc-check` retries up to three times, the wiki tools in a chat once, so a tool call does not block for minutes. Creating, updating, restoring and rendering a page are never repeated (#44)
+- A page that cannot be read no longer aborts a whole `doc-check` plan or project: it is reported as not readable and the run continues. A rejected login (HTTP 401 or 403) or an unreachable wiki still stops it, because it concerns every page. A state entry that is missing data is treated as outdated instead of crashing the run (#44)
 - A non-JSON answer from Wiki.js (for example a proxy login or maintenance page with HTTP 200) now raises an error that names the HTTP status and content type (#44)
-
-- A page description is now limited to 255 characters, the size of the Wiki.js 3 database column, instead of 500. A longer one is refused with a clear message before the request instead of failing on publish with `Data too long for column 'description'`; the tool descriptions state the same limit (#45)
+- A page description is now limited to 255 characters, the size of the Wiki.js 3 database column, instead of 500. A longer one is refused with a clear message before the request instead of failing on publish with a database error; the tool descriptions state the same limit (#45)
 - A locale or page path followed by a line break (for example `en` plus a newline) is now rejected instead of accepted (#45)
 
 ### Security

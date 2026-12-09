@@ -1,12 +1,10 @@
 """Smoke: the shipped knowledge assets exist and are structurally intact.
 
-wikijs-plugin ships no project-type/task-type knowledge base like
-mm-dev-toolkit, but it is not knowledge-free (the old version of this test only
-asserted a missing directory). The docs-wiki skill ships Markdown templates that
-drive every generated wiki page, and translation-check ships a glossary that is
-the deterministic lower bound of the naturalness check. These are the plugin's
-shipped knowledge; this file validates they are present and parse, so an
-accidental deletion, an emptied template or a renamed glossary is caught early.
+The docs-wiki skill ships Markdown templates that drive every generated wiki page,
+and translation-check ships a glossary that is the deterministic lower bound of the
+naturalness check. These are the plugin's shipped knowledge; this file validates
+they are present and well-formed, so an accidental deletion, an emptied template or
+a renamed glossary is caught early.
 """
 from __future__ import annotations
 

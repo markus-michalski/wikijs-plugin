@@ -21,6 +21,13 @@ from tools.config import load_credentials, load_site_id
 from doccheck import checker, claude_run, lock, planner
 
 REPORT_ROOT = Path.home() / ".wikijs-plugin" / "reports"
+
+
+def lock_file() -> Path:
+    """The run lock, next to the reports. Read from REPORT_ROOT on each call."""
+    return REPORT_ROOT / "run.lock"
+
+
 ROOT_VARIABLE = "DOC_CHECK_PROJECTS_ROOT"
 # A usage limit or an expired login fails every project; a single broken project does not.
 MAX_CONSECUTIVE_FAILURES = 3
@@ -174,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         return _execute(options)
     try:
         # Held from before the plan: another run must not change what it is based on.
-        with lock.single_run(REPORT_ROOT / "run.lock"):
+        with lock.single_run(lock_file()):
             return _execute(options)
     except (lock.RunActive, lock.LockFailed) as error:
         print(f"Error: {error}", file=sys.stderr)

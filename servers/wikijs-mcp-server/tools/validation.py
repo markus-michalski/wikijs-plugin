@@ -21,8 +21,8 @@ DEFAULT_PAGE_LIMIT = 50
 MAX_PAGE_LIMIT = 200
 
 # Wiki.js 3 stores a page description in a VARCHAR(255) column. A longer value is
-# accepted by the API client but fails on publish with "Data too long for column
-# 'description'", so the limit is checked here instead of at the database.
+# accepted by the API client but rejected by the database on publish, so the limit is
+# checked here with a clear message instead.
 MAX_DESCRIPTION_LENGTH = 255
 
 # Tag limits
@@ -158,6 +158,6 @@ def validate_description(description: str) -> str:
     if not (1 <= len(description) <= MAX_DESCRIPTION_LENGTH):
         raise ValueError(
             f"Description must be between 1 and {MAX_DESCRIPTION_LENGTH} characters "
-            "(the Wiki.js description column is VARCHAR(255))"
+            "(the Wiki.js description column holds 255)"
         )
     return description

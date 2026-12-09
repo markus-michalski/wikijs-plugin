@@ -918,22 +918,55 @@ def test_an_api_error_on_one_page_does_not_stop_the_project(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize(
-    "bad",
+    "error",
     [
-        {"pages": {file_of("a"): STAMP}, "answers": {}},  # the #44 case: no "fingerprint" key
-        {"fingerprint": "deadbeef", "answers": {}},  # no "pages"
-        {"fingerprint": "deadbeef", "pages": {file_of("a"): STAMP}},  # no "answers"
-        "not even a record",  # a wholly malformed entry
+        WikiJsError("Wiki.js API error (HTTP 401)", status_code=401),
+        WikiJsError("Wiki.js API error (HTTP 403)", status_code=403),
+        WikiJsError("Wiki.js API request failed: refused", systemic=True),
     ],
-    ids=["no-fingerprint", "no-pages", "no-answers", "not-a-dict"],
+    ids=["401", "403", "unreachable"],
 )
-def test_an_incomplete_state_entry_is_outdated_not_a_crash(tmp_path, bad):
+def test_a_failure_that_hits_every_page_is_an_error_of_the_project(tmp_path, monkeypatch, error):
+    """An expired token or an unreachable wiki must not read as 'every page is not readable':
+    that would end the project looking fine, and the run's count of failed projects
+    (cli.MAX_CONSECUTIVE_FAILURES) would never trip."""
+    world = World(tmp_path)
+    project = world.plan()
+
+    def boom(path, locale="en", **options):
+        raise error
+
+    monkeypatch.setattr(world.wiki, "get_page_by_path", boom)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert result.error != ""
+    assert verified() == []
+
+
+@pytest.mark.parametrize(
+    "make_bad",
+    [
+        lambda fp: {"pages": {file_of("a"): STAMP}, "answers": {}},  # the #44 case: no "fingerprint"
+        lambda fp: {"fingerprint": fp, "answers": {}},  # no "pages"
+        lambda fp: {"fingerprint": fp, "pages": {file_of("a"): STAMP}},  # no "answers"
+        lambda fp: {"fingerprint": fp, "pages": [], "answers": {}},  # "pages" of the wrong type
+        lambda fp: "not even a record",  # a wholly malformed entry
+    ],
+    ids=["no-fingerprint", "no-pages", "no-answers", "pages-not-a-dict", "not-a-dict"],
+)
+def test_an_incomplete_state_entry_is_outdated_not_a_crash(tmp_path, make_bad):
     """A half-written entry from a crashed run (or a hand-edited file) lacks keys the check
     reads directly. It is dropped as outdated instead of raising a KeyError the failure
-    handling does not catch (#44)."""
+    handling does not catch (#44).
+
+    The entry carries the project's real fingerprint, so only the guard on the keys stands
+    between it and the KeyError; a fingerprint that never matches would hide a missing guard.
+    """
     world = World(tmp_path, names=("a",))
+    fingerprint = checker._fingerprint(world.plan(), claude_run.Settings())
     world.reports.mkdir(parents=True)
-    state.save(world.reports / "state.json", "plugin", [bad])
+    state.save(world.reports / "state.json", "plugin", [make_bad(fingerprint)])
 
     result = world.check(Reviewer())
 
