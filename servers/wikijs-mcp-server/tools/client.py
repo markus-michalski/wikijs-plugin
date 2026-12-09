@@ -32,8 +32,13 @@ _UNPROCESSED_STATUS = frozenset({429, 503})
 _RETRY_STATUS = _UNPROCESSED_STATUS | {502, 504}
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _REPLAYABLE_WRITES = frozenset({"PUT", "DELETE"})
-# A rejected login fails every request, not just one page.
-_SYSTEMIC_STATUS = frozenset({401, 403})
+# A rejected login fails every request, not just one page. A 403 is not listed: Wiki.js
+# grants read access per group and path, so one page can be forbidden while the rest is fine.
+_SYSTEMIC_STATUS = frozenset({401})
+# A status that still comes back after every retry says the wiki is down or limiting us for
+# every page (a proxy in front of a stopped container, a rate limit), not that one page is
+# bad. 504 is left out: a single very large page can time out at the gateway on its own.
+_STILL_DOWN_STATUS = frozenset({429, 502, 503})
 
 
 class WikiJsError(Exception):
@@ -143,7 +148,12 @@ class WikiJsClient:
                     self._sleep(self._backoff(attempt, None))
                     attempt += 1
                     continue
-                raise WikiJsError("Request timed out. Please try again.") from exc
+                # Nothing answered while connecting, after every try: it holds for any page.
+                # A read timeout may be one slow page and stays a failure of that request.
+                raise WikiJsError(
+                    "Request timed out. Please try again.",
+                    systemic=isinstance(exc, httpx.ConnectTimeout),
+                ) from exc
             except httpx.ConnectError as exc:
                 if attempt < self._max_retries:
                     self._sleep(self._backoff(attempt, None))
@@ -159,8 +169,12 @@ class WikiJsClient:
                 continue
 
             if response.status_code >= 400 and response.status_code != 404:
+                # Reaching this with a status that is worth replaying means the retries ran out.
                 raise WikiJsError(
-                    self._describe_error(response), status_code=response.status_code
+                    self._describe_error(response),
+                    status_code=response.status_code,
+                    systemic=response.status_code in _STILL_DOWN_STATUS
+                    and self._worth_replaying(verb, response.status_code),
                 )
             return response
 

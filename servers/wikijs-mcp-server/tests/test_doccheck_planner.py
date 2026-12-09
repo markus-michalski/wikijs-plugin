@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 
+import httpx
 import pytest
 from doccheck import planner, projects
 from tools import history
 from tools.client import WikiJsError
 
-from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
+from tests.doccheck_helpers import STAMP, FakeWiki, commit, failing_client, git, make_repo
 
 
 @pytest.fixture
@@ -252,29 +253,53 @@ def test_a_transient_api_error_on_one_page_blocks_only_that_page(root):
 
 
 @pytest.mark.parametrize(
-    "error",
+    "make_client",
     [
-        WikiJsError("Wiki.js API error (HTTP 401)", status_code=401),
-        WikiJsError("Wiki.js API error (HTTP 403)", status_code=403),
-        WikiJsError("Wiki.js API request failed: refused", systemic=True),
+        lambda: failing_client(status=401),
+        lambda: failing_client(status=503),
+        lambda: failing_client(status=502),
+        lambda: failing_client(status=429),
+        lambda: failing_client(error=httpx.ConnectError("refused")),
+        lambda: failing_client(error=httpx.ConnectTimeout("no route")),
     ],
-    ids=["401", "403", "unreachable"],
+    ids=["login-401", "proxy-503", "proxy-502", "limit-429", "refused", "dropped-packets"],
 )
-def test_a_failure_that_hits_every_page_stops_the_plan(root, error):
+def test_a_failure_that_hits_every_page_stops_the_plan(root, make_client):
     """An expired token or an unreachable wiki is not a problem of one page. Marking every
-    page 'not readable' would end a run that looks fine and has done nothing."""
+    page 'not readable' would end a run that looks fine and has done nothing. The errors come
+    from a real client, so this is what a run sees."""
     repo = make_repo(root, "plugin")
     verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
     wiki = FakeWiki({("plugin/hub", "de"): "x"})
     listing = planner.list_all_pages(wiki)
-
-    def boom(path, locale="en", *, full=False):
-        raise error
-
-    wiki.get_page_by_path = boom  # type: ignore[method-assign]
+    wiki.get_page_by_path = make_client().get_page_by_path  # type: ignore[method-assign]
 
     with pytest.raises(WikiJsError):
         planner.build_plan(listing, root, client=wiki, fetch=False)
+
+
+@pytest.mark.parametrize(
+    "make_client",
+    [
+        lambda: failing_client(status=403),
+        lambda: failing_client(status=504),
+        lambda: failing_client(error=httpx.ReadTimeout("slow")),
+    ],
+    ids=["forbidden-403", "gateway-timeout-504", "read-timeout"],
+)
+def test_a_failure_of_one_page_only_blocks_that_page(root, make_client):
+    """A page the token may not read (Wiki.js grants access per path), or one so large that the
+    gateway or the read times out, must not stop the plan."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+    wiki.get_page_by_path = make_client().get_page_by_path  # type: ignore[method-assign]
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert project.pages[0].state == "blocked"
+    assert "not readable" in project.pages[0].reason
 
 
 def test_a_repeated_listing_entry_does_not_hide_a_missing_page():

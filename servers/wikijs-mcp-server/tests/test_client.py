@@ -410,13 +410,61 @@ class TestRetryDetails:
 class TestSystemicErrors:
     """What a run must not mistake for one bad page (#44)."""
 
-    @pytest.mark.parametrize("status", [401, 403])
-    def test_a_rejected_login_is_systemic_and_names_the_status(self, status):
+    def test_a_rejected_login_is_systemic_and_names_the_status(self):
         route = f"GET /_api/sites/{SITE_ID}/tags"
-        client, _ = make_client({route: httpx.Response(status, json={"message": "no"})})
+        client, _ = make_client({route: httpx.Response(401, json={"message": "no"})})
+        with pytest.raises(WikiJsError) as error:
+            client.list_tags()
+        assert error.value.status_code == 401
+        assert error.value.systemic is True
+
+    def test_a_forbidden_page_is_not_systemic(self):
+        # Wiki.js grants read access per group and path, so one page can answer 403
+        # while all the others can be read.
+        route = f"GET /_api/sites/{SITE_ID}/tags"
+        client, _ = make_client({route: httpx.Response(403, json={"message": "no"})})
+        with pytest.raises(WikiJsError) as error:
+            client.list_tags()
+        assert error.value.status_code == 403
+        assert error.value.systemic is False
+
+    @pytest.mark.parametrize("status", [429, 502, 503])
+    def test_a_status_that_survives_every_retry_is_systemic(self, status):
+        # A proxy in front of a stopped container answers 502/503 to every page; one
+        # that still fails after the retries is not a blip of one page.
+        route = f"GET /_api/sites/{SITE_ID}/tags"
+        client, _ = make_client({route: httpx.Response(status, text="down")}, max_retries=3)
         with pytest.raises(WikiJsError) as error:
             client.list_tags()
         assert error.value.status_code == status
+        assert error.value.systemic is True
+
+    def test_a_gateway_timeout_that_survives_every_retry_may_concern_one_page(self):
+        # A single very large page can time out at the gateway while the rest is fine.
+        route = f"GET /_api/sites/{SITE_ID}/tags"
+        client, _ = make_client({route: httpx.Response(504, text="slow")}, max_retries=3)
+        with pytest.raises(WikiJsError) as error:
+            client.list_tags()
+        assert error.value.systemic is False
+
+    def test_a_write_that_is_not_replayed_is_not_systemic(self):
+        route = f"DELETE /_api/sites/{SITE_ID}/pages/p-1"
+        client, _ = make_client({route: httpx.Response(502, text="down")}, max_retries=3)
+        with pytest.raises(WikiJsError) as error:
+            client.delete_page("p-1")
+        assert error.value.systemic is False
+
+    def test_a_connect_timeout_that_survives_every_retry_is_systemic(self):
+        # Packets dropped on the way to the wiki: nothing answers, for any page.
+        def drop(request):
+            raise httpx.ConnectTimeout("no route")
+
+        client = WikiJsClient(
+            BASE_URL, "t", transport=httpx.MockTransport(drop), site_id=SITE_ID,
+            sleep=lambda _s: None,
+        )
+        with pytest.raises(WikiJsError, match="timed out") as error:
+            client.list_tags()
         assert error.value.systemic is True
 
     def test_a_server_error_is_not_systemic(self):

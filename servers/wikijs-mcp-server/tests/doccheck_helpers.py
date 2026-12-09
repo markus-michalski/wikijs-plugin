@@ -33,6 +33,26 @@ def commit(repo: Path, file: str, content: str) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def failing_client(*, status: int | None = None, error: Exception | None = None) -> Any:
+    """A real WikiJsClient whose every request fails the given way, retries included.
+
+    The errors it raises are the ones the client builds itself, so a test sees what a run
+    sees (which failure counts as one that hits every page) instead of a hand-made flag.
+    """
+    import httpx
+    from tools.client import WikiJsClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if error is not None:
+            raise error
+        return httpx.Response(status or 500, text="down")
+
+    return WikiJsClient(
+        "https://wiki.example.com", "token", transport=httpx.MockTransport(handler),
+        site_id="40a75b1e-4ef8-44fe-9d65-92d7b0e243df", sleep=lambda _seconds: None,
+    )
+
+
 class FakeWiki:
     """Stands in for WikiJsClient: pages keyed by (path, locale)."""
 
