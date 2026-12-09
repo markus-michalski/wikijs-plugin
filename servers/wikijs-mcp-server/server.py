@@ -1,9 +1,9 @@
 """Wiki.js MCP Server.
 
 Provides Model Context Protocol (MCP) tools for interacting with the Wiki.js 3
-REST API. Tool names, parameters, and descriptions mirror the original
-TypeScript implementation (wikijs-mcp-server v2.0.1) so existing docs/callers
-keep working unchanged.
+REST API. Each tool validates its input and delegates to `tools/pages.py`; the
+tool docstrings below are what the model reads, so keep them in step with the
+validation in `tools/validation.py`.
 """
 from __future__ import annotations
 
@@ -19,6 +19,11 @@ mcp = MCPServer("wikijs-mcp")
 
 _client: WikiJsClient | None = None
 
+# A tool call waits for the wiki while the user waits for the answer. Three retries of a
+# 30 s timeout would block it for about two minutes; one covers a short hiccup. The
+# unattended doc-check keeps the client's default.
+CHAT_MAX_RETRIES = 1
+
 
 def _get_client() -> WikiJsClient:
     """Lazily construct the Wiki.js client on first tool call.
@@ -31,7 +36,9 @@ def _get_client() -> WikiJsClient:
     global _client
     if _client is None:
         api_url, api_token = load_credentials()
-        _client = WikiJsClient(api_url, api_token, site_id=load_site_id())
+        _client = WikiJsClient(
+            api_url, api_token, site_id=load_site_id(), max_retries=CHAT_MAX_RETRIES
+        )
     return _client
 
 
@@ -63,7 +70,7 @@ def wikijs_create_page(
         path: Page path without leading slash (e.g. "osticket/plugin-name")
         title: Page title (max 200 chars)
         content: Page content in markdown or HTML
-        description: Meta description (max 500 chars)
+        description: Meta description (max 255 chars)
         locale: Page locale, default "en" (German is "de-DE")
         editor: Editor id, "markdown" (default) or any other editor the wiki offers
         isPublished: Publish immediately, default True
@@ -226,7 +233,7 @@ def wikijs_update_page(
         locale: Page locale, default "en" (required with path)
         content: New page content — REPLACES the entire page, optional
         title: New title, max 200 chars (optional)
-        description: New description, max 500 chars (optional)
+        description: New description, max 255 chars (optional)
         isPublished: Publish/unpublish (optional)
         tags: Replace tags (optional)
         sourceRepo: Optional source repo name for page-history tracking, DB-only

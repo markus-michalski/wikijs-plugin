@@ -16,7 +16,7 @@ from tools import history
 from tools.client import WikiJsClient, WikiJsError
 from tools.validation import CHARACTER_LIMIT
 
-from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
+from tests.doccheck_helpers import STAMP, FakeWiki, commit, failing_client, git, make_repo
 
 
 class Reviewer:
@@ -894,6 +894,116 @@ def test_one_unreadable_page_does_not_stop_the_project(tmp_path):
     assert result.error == ""
     assert verified() == ["a"]
     assert "`plugin/b` (en): offen (not readable" in report(result)
+
+
+def test_an_api_error_on_one_page_does_not_stop_the_project(tmp_path, monkeypatch):
+    """A WikiJsError (timeout, 5xx) while fetching one page for the runs blocks that page,
+    the rest of the project still finishes — not an aborted project (#44)."""
+    world = World(tmp_path)
+    project = world.plan()
+    original = world.wiki.get_page_by_path
+
+    def flaky(path, locale="en", **options):
+        if path == "plugin/b":
+            raise WikiJsError("Request timed out. Please try again.")
+        return original(path, locale, **options)
+
+    monkeypatch.setattr(world.wiki, "get_page_by_path", flaky)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert result.error == ""
+    assert verified() == ["a"]
+    assert "`plugin/b` (en): offen (not readable" in report(result)
+
+
+@pytest.mark.parametrize(
+    "make_client",
+    [
+        lambda: failing_client(status=401),
+        lambda: failing_client(status=503),
+        lambda: failing_client(status=502),
+        lambda: failing_client(status=429),
+        lambda: failing_client(error=httpx.ConnectError("refused")),
+        lambda: failing_client(error=httpx.ConnectTimeout("no route")),
+    ],
+    ids=["login-401", "proxy-503", "proxy-502", "limit-429", "refused", "dropped-packets"],
+)
+def test_a_failure_that_hits_every_page_is_an_error_of_the_project(tmp_path, monkeypatch, make_client):
+    """An expired token or an unreachable wiki must not read as 'every page is not readable':
+    that would end the project looking fine, and the run's count of failed projects
+    (cli.MAX_CONSECUTIVE_FAILURES) would never trip. The errors come from a real client, so
+    this is what a run sees."""
+    world = World(tmp_path)
+    project = world.plan()
+    broken = make_client()
+    monkeypatch.setattr(world.wiki, "get_page_by_path", broken.get_page_by_path)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert result.error != ""
+    assert verified() == []
+
+
+@pytest.mark.parametrize(
+    "make_client",
+    [
+        lambda: failing_client(status=403),
+        lambda: failing_client(status=504),
+        lambda: failing_client(error=httpx.ReadTimeout("slow")),
+    ],
+    ids=["forbidden-403", "gateway-timeout-504", "read-timeout"],
+)
+def test_a_failure_of_one_page_does_not_stop_the_project(tmp_path, monkeypatch, make_client):
+    """A page the token may not read (Wiki.js grants access per path), or one so large that the
+    gateway or the read times out, blocks that page only."""
+    world = World(tmp_path)
+    project = world.plan()
+    original = world.wiki.get_page_by_path
+    broken = make_client()
+
+    def one_bad_page(path, locale="en", **options):
+        if path == "plugin/b":
+            return broken.get_page_by_path(path, locale, **options)
+        return original(path, locale, **options)
+
+    monkeypatch.setattr(world.wiki, "get_page_by_path", one_bad_page)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert result.error == ""
+    assert verified() == ["a"]
+    assert "`plugin/b` (en): offen (not readable" in report(result)
+
+
+@pytest.mark.parametrize(
+    "make_bad",
+    [
+        lambda fp: {"pages": {file_of("a"): STAMP}, "answers": {}},  # the #44 case: no "fingerprint"
+        lambda fp: {"fingerprint": fp, "answers": {}},  # no "pages"
+        lambda fp: {"fingerprint": fp, "pages": {file_of("a"): STAMP}},  # no "answers"
+        lambda fp: {"fingerprint": fp, "pages": [], "answers": {}},  # "pages" of the wrong type
+        lambda fp: "not even a record",  # a wholly malformed entry
+    ],
+    ids=["no-fingerprint", "no-pages", "no-answers", "pages-not-a-dict", "not-a-dict"],
+)
+def test_an_incomplete_state_entry_is_outdated_not_a_crash(tmp_path, make_bad):
+    """A half-written entry from a crashed run (or a hand-edited file) lacks keys the check
+    reads directly. It is dropped as outdated instead of raising a KeyError the failure
+    handling does not catch (#44).
+
+    The entry carries the project's real fingerprint, so only the guard on the keys stands
+    between it and the KeyError; a fingerprint that never matches would hide a missing guard.
+    """
+    world = World(tmp_path, names=("a",))
+    fingerprint = checker._fingerprint(world.plan(), claude_run.Settings())
+    world.reports.mkdir(parents=True)
+    state.save(world.reports / "state.json", "plugin", [make_bad(fingerprint)])
+
+    result = world.check(Reviewer())
+
+    assert result.error == ""
+    assert verified() == ["a"]
 
 
 # --- what is recorded about the check --------------------------------------------------

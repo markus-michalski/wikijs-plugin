@@ -72,7 +72,7 @@ def test_tool_error_is_wrapped_not_raised(monkeypatch):
     """A ValueError raised inside a tool handler (e.g. missing id/path) must
     come back as an MCP error result, not propagate as a Python exception —
     verifies pages.py can rely on plain `raise ValueError(...)` without a
-    hand-rolled error handler (unlike the original TS handleToolError)."""
+    hand-rolled error handler."""
     from mcp.client import Client
     from server import mcp
 
@@ -284,3 +284,19 @@ def test_move_page_tool_notes_that_verified_refs_stay_on_the_old_path():
 
     doc = server.wikijs_move_page.__doc__ or ""
     assert "verified" in doc.lower()
+
+
+def test_the_chat_client_retries_once_so_a_tool_call_never_stalls_for_minutes(monkeypatch):
+    """A tool call waits for the wiki while the user waits for the answer: three retries of a
+    30 s timeout would block it for about two minutes. The unattended doc-check keeps the
+    default of three."""
+    import server
+    from tools.client import MAX_RETRIES
+
+    monkeypatch.setenv("WIKIJS_API_URL", "https://wiki.example.com")
+    monkeypatch.setenv("WIKIJS_API_TOKEN", "token")
+    monkeypatch.setenv("WIKIJS_SITE_ID", "40a75b1e-4ef8-44fe-9d65-92d7b0e243df")
+    monkeypatch.setattr(server, "_client", None)
+
+    assert server._get_client()._max_retries == server.CHAT_MAX_RETRIES == 1
+    assert server.CHAT_MAX_RETRIES < MAX_RETRIES

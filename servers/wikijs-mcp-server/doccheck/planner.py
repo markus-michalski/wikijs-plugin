@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from tools import history, pages
+from tools.client import WikiJsError
 from tools.validation import MAX_PAGE_LIMIT
 
 from doccheck import projects
@@ -47,7 +48,8 @@ def list_all_pages(client: Any) -> list[dict[str, Any]]:
     found: dict[Key, dict[str, Any]] = {}
     offset = 0
     while True:
-        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=offset)
+        # The plan never reads isPublished; skipping it spares a full draft search per chunk.
+        result = pages.list_pages(client, limit=MAX_PAGE_LIMIT, offset=offset, publish_state=False)
         for page in result["pages"]:
             found[(page["path"], page["locale"])] = page
         offset += len(result["pages"])
@@ -70,7 +72,11 @@ def _state(
     try:
         # The listing comes from the search index, which can lag behind an edit.
         updated_at = pages.get_page(client, path=path, locale=locale).get("updatedAt")
-    except ValueError as error:
+    except (ValueError, WikiJsError) as error:
+        # A transient API error on one page blocks only that page, not the whole plan.
+        # One that hits every page (a rejected login, an unreachable wiki) stops the plan.
+        if isinstance(error, WikiJsError) and error.systemic:
+            raise
         return PagePlan(path, locale, "blocked", f"not readable: {error}")
     if verified["page_updated_at"] != updated_at:
         return PagePlan(path, locale, "check", "page changed since verification")

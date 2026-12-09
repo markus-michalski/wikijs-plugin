@@ -257,6 +257,14 @@ class TestListPages:
         assert result["pagination"]["has_more"] is True
         assert result["pagination"]["next_offset"] == 1
 
+    def test_the_publish_state_is_looked_up_unless_the_caller_skips_it(self):
+        client = make_client()
+        client.list_pages.return_value = {"pages": [], "total": 0}
+        pages.list_pages(client, limit=1)
+        assert client.list_pages.call_args.kwargs.get("publish_state", True) is True
+        pages.list_pages(client, limit=1, publish_state=False)
+        assert client.list_pages.call_args.kwargs["publish_state"] is False
+
     def test_rejects_out_of_range_limit(self):
         client = make_client()
         with pytest.raises(ValueError):

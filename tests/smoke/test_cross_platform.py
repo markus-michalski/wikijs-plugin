@@ -47,7 +47,10 @@ def test_mcp_json_schema():
     assert server["type"] == "stdio"
     assert isinstance(server["args"], list) and len(server["args"]) == 1
     assert server["args"][0].endswith("run.py")
-    assert "CLAUDE_PLUGIN_ROOT" in server["env"]
+    # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} in command and args itself. An
+    # "env" entry that redefined it would only point the server process at a fixed
+    # marketplace path that need not exist; the server reads no such variable.
+    assert "CLAUDE_PLUGIN_ROOT" not in server.get("env", {})
 
 
 def test_run_server_wrapper_exists_and_is_executable():

@@ -1,6 +1,10 @@
 """Wiki.js 3 REST API client."""
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,9 +17,45 @@ API_TIMEOUT = 30.0
 # The search endpoint caps `limit` at 100.
 _SEARCH_CHUNK = 100
 
+# An unattended run is long, so a single transient failure must not abort it. What may
+# be replayed depends on whether the first try could already have changed something:
+# - reads are always safe to replay;
+# - a PUT or DELETE is replayed only on a status that says the server did not process it
+#   (429, 503). After a timeout, 502 or 504 it may have, and the replay of a delete would
+#   answer 404 and report a successful delete as an error;
+# - a POST is never replayed (it could create a page twice);
+# - a refused connection is replayed for every method: nothing was sent.
+MAX_RETRIES = 3
+BACKOFF_BASE = 0.5  # seconds, doubled each retry: 0.5, 1.0, 2.0
+MAX_BACKOFF = 30.0  # cap for the backoff and for a hostile Retry-After header
+_UNPROCESSED_STATUS = frozenset({429, 503})
+_RETRY_STATUS = _UNPROCESSED_STATUS | {502, 504}
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_REPLAYABLE_WRITES = frozenset({"PUT", "DELETE"})
+# A rejected login fails every request, not just one page. A 403 is not listed: Wiki.js
+# grants read access per group and path, so one page can be forbidden while the rest is fine.
+_SYSTEMIC_STATUS = frozenset({401})
+# A status that still comes back after every retry says the wiki is down or limiting us for
+# every page (a proxy in front of a stopped container, a rate limit), not that one page is
+# bad. 504 is left out: a single very large page can time out at the gateway on its own.
+_STILL_DOWN_STATUS = frozenset({429, 502, 503})
+
 
 class WikiJsError(Exception):
-    """Raised when a Wiki.js API request fails."""
+    """Raised when a Wiki.js API request fails.
+
+    `status_code` is the HTTP status when the wiki answered. `systemic` marks a failure
+    that will hit every request (a rejected login, an unreachable wiki), as opposed to
+    one that may concern a single page, so a long run knows when to stop instead of
+    marking every remaining page as unreadable.
+    """
+
+    def __init__(
+        self, message: str, *, status_code: int | None = None, systemic: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.systemic = systemic or status_code in _SYSTEMIC_STATUS
 
 
 def path_hash(path: str) -> str:
@@ -53,10 +93,17 @@ class WikiJsClient:
         timeout: float = API_TIMEOUT,
         transport: httpx.BaseTransport | None = None,
         site_id: str | None = None,
+        max_retries: int = MAX_RETRIES,
+        backoff_base: float = BACKOFF_BASE,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._hostname = urlsplit(self._base_url).hostname or ""
         self._site_id = site_id or None
+        self._max_retries = max_retries
+        self._backoff_base = backoff_base
+        # Injectable so tests neither sleep nor wait on the wall clock.
+        self._sleep = sleep
         self._client = httpx.Client(
             # No fixed Content-Type: httpx sets application/json itself when a JSON
             # body is sent, and Wiki.js rejects a bodyless request (DELETE) that
@@ -81,28 +128,118 @@ class WikiJsClient:
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
     ) -> httpx.Response:
-        """Send a request to ``{base_url}/_api{path}``; raise on any HTTP error except 404."""
-        try:
-            response = self._client.request(
-                method, f"{self._base_url}/_api{path}", params=params, json=json
-            )
-        except httpx.TimeoutException as exc:
-            raise WikiJsError("Request timed out. Please try again.") from exc
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
-            raise WikiJsError(f"Wiki.js API request failed: {exc}") from exc
+        """Send a request to ``{base_url}/_api{path}``; raise on any HTTP error except 404.
 
-        if response.status_code >= 400 and response.status_code != 404:
-            raise WikiJsError(self._describe_error(response))
-        return response
+        A failed try is repeated a bounded number of times (see the notes at
+        ``MAX_RETRIES`` for what may be replayed), waiting a ``Retry-After`` the server
+        gives or an exponential backoff otherwise.
+        """
+        url = f"{self._base_url}/_api{path}"
+        verb = method.upper()
+        attempt = 0
+        while True:
+            try:
+                response = self._client.request(method, url, params=params, json=json)
+            except httpx.TimeoutException as exc:
+                # A timeout while connecting sent nothing; one while reading may have been processed.
+                if (
+                    isinstance(exc, httpx.ConnectTimeout) or verb in _READ_METHODS
+                ) and attempt < self._max_retries:
+                    self._sleep(self._backoff(attempt, None))
+                    attempt += 1
+                    continue
+                # Nothing answered while connecting, after every try: it holds for any page.
+                # A read timeout may be one slow page and stays a failure of that request.
+                raise WikiJsError(
+                    "Request timed out. Please try again.",
+                    systemic=isinstance(exc, httpx.ConnectTimeout),
+                ) from exc
+            except httpx.ConnectError as exc:
+                if attempt < self._max_retries:
+                    self._sleep(self._backoff(attempt, None))
+                    attempt += 1
+                    continue
+                raise WikiJsError(f"Wiki.js API request failed: {exc}", systemic=True) from exc
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                raise WikiJsError(f"Wiki.js API request failed: {exc}") from exc
+
+            if attempt < self._max_retries and self._worth_replaying(verb, response.status_code):
+                self._sleep(self._backoff(attempt, response.headers.get("Retry-After")))
+                attempt += 1
+                continue
+
+            if response.status_code >= 400 and response.status_code != 404:
+                # Reaching this with a status that is worth replaying means the retries ran out.
+                raise WikiJsError(
+                    self._describe_error(response),
+                    status_code=response.status_code,
+                    systemic=response.status_code in _STILL_DOWN_STATUS
+                    and self._worth_replaying(verb, response.status_code),
+                )
+            return response
+
+    @staticmethod
+    def _worth_replaying(verb: str, status: int) -> bool:
+        """Whether a request that got this status may be sent again."""
+        if verb in _READ_METHODS:
+            return status in _RETRY_STATUS
+        if verb in _REPLAYABLE_WRITES:
+            return status in _UNPROCESSED_STATUS
+        return False
+
+    def _backoff(self, attempt: int, retry_after: str | None) -> float:
+        """Seconds to wait before the next try: the server's Retry-After if it sent one,
+        otherwise an exponential backoff. Capped so a bad header cannot stall the run."""
+        explicit = self._retry_after_seconds(retry_after)
+        delay = explicit if explicit is not None else self._backoff_base * (2**attempt)
+        return min(delay, MAX_BACKOFF)
+
+    @staticmethod
+    def _retry_after_seconds(value: str | None) -> float | None:
+        """A Retry-After header as seconds: delta-seconds or an HTTP date; None if absent
+        or unparseable (then the exponential backoff is used)."""
+        if not value:
+            return None
+        value = value.strip()
+        # isascii: httpx decodes headers as latin-1, and "²".isdigit() is True
+        # although float() cannot read it.
+        if value.isascii() and value.isdigit():
+            return float(value)
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if when is None:  # older stdlib returned None for an invalid date
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
 
     def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         """Like `_send`, but 404 is an error too and the JSON body is returned."""
         response = self._send(method, path, **kwargs)
         if response.status_code == 404:
-            raise WikiJsError(self._describe_error(response))
+            raise WikiJsError(self._describe_error(response), status_code=404)
         if response.status_code == 204 or not response.content:
             return {"ok": True}
-        return response.json()
+        return self._json(response)
+
+    @staticmethod
+    def _json(response: httpx.Response) -> Any:
+        """Decode the JSON body, or raise a WikiJsError naming the status and content type.
+
+        A proxy login or maintenance page answers 200 with HTML; a bare `response.json()`
+        would surface that only as an opaque JSON decode error.
+        """
+        try:
+            return response.json()
+        except ValueError as exc:
+            content_type = response.headers.get("content-type") or "unknown"
+            raise WikiJsError(
+                f"Wiki.js returned a non-JSON response (HTTP {response.status_code}, "
+                f"content type {content_type}). This usually means a proxy login or "
+                "maintenance page was served instead of the API."
+            ) from exc
 
     @staticmethod
     def _describe_error(response: httpx.Response) -> str:
@@ -138,17 +275,26 @@ class WikiJsClient:
     # ------------------------------------------------------------------
 
     def list_pages(
-        self, locale: str | None = None, limit: int = 100, offset: int = 0
+        self,
+        locale: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        publish_state: bool = True,
     ) -> dict[str, Any]:
         """List pages. Wiki.js 3's list route is a stub, so this pages through search.
 
         Search results carry no publish state, so the drafts are fetched with a second,
         `publishState=draft` filtered search and used to set `isPublished` on each entry.
+        That scan covers every draft on each call, so a caller that walks the whole wiki
+        chunk by chunk and does not need `isPublished` passes `publish_state=False`.
         """
         pages, total = self._search_listing(locale, offset, limit)
-        drafts = {p["id"] for p in self._search_listing(locale, 0, None, publish_state="draft")[0]}
-        for page in pages:
-            page["isPublished"] = page["id"] not in drafts
+        if publish_state:
+            drafts = {
+                p["id"] for p in self._search_listing(locale, 0, None, publish_state="draft")[0]
+            }
+            for page in pages:
+                page["isPublished"] = page["id"] not in drafts
         return {"pages": pages, "total": total}
 
     def _search_listing(
@@ -306,7 +452,7 @@ class WikiJsClient:
         response = self._send("GET", self._pages_path(f"/{page_id}/history/{version_id}"))
         if response.status_code == 404:
             return None
-        return self._truncate_content(response.json(), version=True)
+        return self._truncate_content(self._json(response), version=True)
 
     def list_deleted(self, locale: str) -> list[dict[str, Any]]:
         data = self._request("GET", self._pages_path("/deleted"), params={"locale": locale})
@@ -364,7 +510,7 @@ class WikiJsClient:
     ) -> dict[str, Any] | None:
         if response.status_code == 404:
             return None
-        page = self._normalize(response.json())
+        page = self._normalize(self._json(response))
         return page if full else self._truncate_content(page)
 
     @staticmethod

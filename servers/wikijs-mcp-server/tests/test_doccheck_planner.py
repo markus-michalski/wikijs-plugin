@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 
+import httpx
 import pytest
 from doccheck import planner, projects
 from tools import history
+from tools.client import WikiJsError
 
-from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
+from tests.doccheck_helpers import STAMP, FakeWiki, commit, failing_client, git, make_repo
 
 
 @pytest.fixture
@@ -231,9 +233,78 @@ def test_a_verified_page_that_cannot_be_read_is_blocked(root):
     assert "not readable" in project.pages[0].reason
 
 
+def test_a_transient_api_error_on_one_page_blocks_only_that_page(root):
+    """A WikiJsError (timeout, 5xx) from one page read must block that page, not abort the
+    whole plan — a single flaky page would otherwise stop every project's planning (#44)."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+
+    def boom(path, locale="en", *, full=False):
+        raise WikiJsError("Request timed out. Please try again.")
+
+    wiki.get_page_by_path = boom  # type: ignore[method-assign]
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert project.pages[0].state == "blocked"
+    assert "not readable" in project.pages[0].reason
+
+
+@pytest.mark.parametrize(
+    "make_client",
+    [
+        lambda: failing_client(status=401),
+        lambda: failing_client(status=503),
+        lambda: failing_client(status=502),
+        lambda: failing_client(status=429),
+        lambda: failing_client(error=httpx.ConnectError("refused")),
+        lambda: failing_client(error=httpx.ConnectTimeout("no route")),
+    ],
+    ids=["login-401", "proxy-503", "proxy-502", "limit-429", "refused", "dropped-packets"],
+)
+def test_a_failure_that_hits_every_page_stops_the_plan(root, make_client):
+    """An expired token or an unreachable wiki is not a problem of one page. Marking every
+    page 'not readable' would end a run that looks fine and has done nothing. The errors come
+    from a real client, so this is what a run sees."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+    wiki.get_page_by_path = make_client().get_page_by_path  # type: ignore[method-assign]
+
+    with pytest.raises(WikiJsError):
+        planner.build_plan(listing, root, client=wiki, fetch=False)
+
+
+@pytest.mark.parametrize(
+    "make_client",
+    [
+        lambda: failing_client(status=403),
+        lambda: failing_client(status=504),
+        lambda: failing_client(error=httpx.ReadTimeout("slow")),
+    ],
+    ids=["forbidden-403", "gateway-timeout-504", "read-timeout"],
+)
+def test_a_failure_of_one_page_only_blocks_that_page(root, make_client):
+    """A page the token may not read (Wiki.js grants access per path), or one so large that the
+    gateway or the read times out, must not stop the plan."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+    wiki.get_page_by_path = make_client().get_page_by_path  # type: ignore[method-assign]
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert project.pages[0].state == "blocked"
+    assert "not readable" in project.pages[0].reason
+
+
 def test_a_repeated_listing_entry_does_not_hide_a_missing_page():
     class Shifting(FakeWiki):
-        def list_pages(self, locale=None, limit=100, offset=0):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
             return {"pages": [self._page(("a", "de"))] * 2, "total": 2}
 
     with pytest.raises(RuntimeError, match="incomplete: 1 of 2"):
@@ -484,9 +555,26 @@ def test_the_listing_is_read_completely():
     assert len(planner.list_all_pages(wiki)) == 450
 
 
+def test_the_listing_does_not_scan_for_drafts():
+    """The plan never reads isPublished, so every chunk of the listing would pay for a full
+    draft search for nothing."""
+    asked = []
+
+    class Recording(FakeWiki):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
+            asked.append(publish_state)
+            return super().list_pages(locale, limit, offset)
+
+    wiki = Recording({(f"p/{n:03}", "de"): "x" for n in range(250)})
+
+    assert len(planner.list_all_pages(wiki)) == 250
+    assert len(asked) > 1, "the listing should need several chunks for this test to mean anything"
+    assert set(asked) == {False}
+
+
 def test_an_incomplete_listing_is_an_error():
     class Short(FakeWiki):
-        def list_pages(self, locale=None, limit=100, offset=0):
+        def list_pages(self, locale=None, limit=100, offset=0, publish_state=True):
             return {"pages": [], "total": 3}
 
     with pytest.raises(RuntimeError, match="incomplete"):

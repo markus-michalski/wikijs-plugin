@@ -102,6 +102,12 @@ class ProjectResult:
     earlier: set[str] = field(default_factory=set)  # page files answered by an earlier run
 
 
+def state_file_for(report: Path) -> Path:
+    """The state shared between runs: it lies next to the run's report directory, so that
+    a report at `<reports>/<run>/<project>.md` has its state at `<reports>/state.json`."""
+    return report.parent.parent / state.FILE_NAME
+
+
 def _check_prompt(project: ProjectPlan, files: Sequence[str]) -> str:
     assert project.target
     listed = "\n".join(f"- {file}" for file in files)
@@ -173,6 +179,18 @@ def _judged(record: Record) -> list[dict[str, Any]]:
     return findings
 
 
+def _usable(record: Record) -> bool:
+    """A state entry half-written by a crashed run, or hand-edited, may lack the keys the
+    check reads. Such an entry is treated as outdated (dropped) instead of crashing the run
+    with a KeyError the failure handling does not catch."""
+    return (
+        isinstance(record, dict)
+        and "fingerprint" in record
+        and isinstance(record.get("pages"), dict)
+        and isinstance(record.get("answers"), dict)
+    )
+
+
 def _missing(record: Record) -> list[str]:
     missing = [label for label in _RUNS if label not in record["answers"]]
     if not missing and _numbered(record) and "adjudication" not in record["answers"]:
@@ -189,7 +207,12 @@ def _write_pages(project: ProjectPlan, client: Any, destination: Path) -> dict[s
             if not file.resolve().is_relative_to(destination.resolve()):
                 raise ValueError("path leaves the working directory")
             fetched = pages.get_page(client, path=page.path, locale=page.locale, full=True)
-        except ValueError as error:
+        except (ValueError, WikiJsError) as error:
+            # A transient API error on one page blocks only that page, not the project.
+            # One that hits every page (a rejected login, an unreachable wiki) is the
+            # project's error: marking each page unreadable would hide it.
+            if isinstance(error, WikiJsError) and error.systemic:
+                raise
             page.reason = f"not readable: {error}"
             continue
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +252,7 @@ class _Check:
         self.ask = ask
         self.settings = settings
         self.result = result
-        self.state_file = result.report.parent.parent / state.FILE_NAME
+        self.state_file = state_file_for(result.report)
         self.files = {page_file(page): page for page in project.pages}
         self.records: list[Record] = []
         self.revisions: dict[str, str] = {}
@@ -245,24 +268,45 @@ class _Check:
         fingerprint = _fingerprint(project, self.settings)
         todo = [page for page in project.to_check if page_file(page) in self.revisions]
         wanted = {page_file(page) for page in todo}
-        # An earlier batch counts as long as one of its pages or findings still applies.
-        self.records = [
+        self.records = self._carried_over(earlier, fingerprint)
+        self.result.earlier = {file for record in self.records for file in self._answered(record)}
+        resumable = self._resumable(wanted)
+        new = self._new_batches(todo, resumable, fingerprint)
+        self.records += new
+        state.save(self.state_file, project.repo, self.records)
+        for record in self.records:
+            self._withdraw(record)
+        self._complete_all(resumable + new, work, project.checkout, project.target.sha)
+        self._judge_pages(wanted)
+
+    def _carried_over(self, earlier: Sequence[Record], fingerprint: str) -> list[Record]:
+        """The earlier batches that still count: one of their pages or findings still applies."""
+        return [
             record
             for record in earlier
-            if record["fingerprint"] == fingerprint and (self._unchanged(record) or self._current_findings(record))
+            if _usable(record)
+            and record["fingerprint"] == fingerprint
+            and (self._unchanged(record) or self._current_findings(record))
         ]
-        self.result.earlier = {file for record in self.records for file in self._answered(record)}
-        # An unfinished batch is only worth finishing while all its pages still need the answers
-        # it holds: a verification newer than one of them means asking from the start.
-        resumable = [
+
+    def _resumable(self, wanted: set[str]) -> list[Record]:
+        """Unfinished batches worth finishing.
+
+        Only while all their pages still need the answers they hold: a verification newer
+        than one of them means asking from the start.
+        """
+        return [
             record
             for record in self.records
             if _missing(record)
             and set(record["pages"]) <= (wanted & self._unchanged(record)) - self.result.earlier
             and not self._outdated(record)
         ]
+
+    def _new_batches(self, todo: Sequence[PagePlan], resumable: Sequence[Record], fingerprint: str) -> list[Record]:
+        """Fresh batches for the pages that neither a finished nor a resumable batch covers."""
         covered = self.result.earlier.union(*(record["pages"] for record in resumable))
-        new = [
+        return [
             {
                 "fingerprint": fingerprint,
                 "pages": {file: self.revisions[file] for file in files},
@@ -271,13 +315,11 @@ class _Check:
             for batch in _batches([page for page in todo if page_file(page) not in covered])
             if (files := [page_file(page) for page in batch])
         ]
-        self.records += new
-        state.save(self.state_file, project.repo, self.records)
-        for record in self.records:
-            self._withdraw(record)
-        unfinished = resumable + new
+
+    def _complete_all(self, unfinished: Sequence[Record], work: Path, checkout: Path, sha: str) -> None:
+        """Ask for the missing answers of every unfinished batch, withdrawing after each."""
         if unfinished:
-            projects.clone_at(project.checkout, project.target.sha, work / "repo")
+            projects.clone_at(checkout, sha, work / "repo")
             shutil.copyfile(SPEC, work / "spec.md")
         for record in unfinished:
             try:
@@ -289,7 +331,6 @@ class _Check:
                     self._withdraw(record)
                 raise
             self._withdraw(record)
-        self._judge_pages(wanted)
 
     def _complete(self, record: Record, work: Path) -> None:
         files = list(record["pages"])

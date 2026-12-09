@@ -1,31 +1,62 @@
-"""Smoke: MCP server defines all expected tool handlers."""
+"""Smoke: the MCP server registers exactly the tools it defines.
+
+The expected tool set is not hardcoded here, so it cannot go stale. It is derived
+from a single source of truth, the @mcp.tool()-decorated functions in server.py,
+and cross-checked against what the server actually registers at runtime. A tool
+added to or removed from server.py needs no edit here; a tool that is defined but
+fails to register (or a registration with no matching definition) fails the test.
+"""
 from __future__ import annotations
 
 import ast
+import asyncio
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).parent.parent.parent
-SERVER_PY = ROOT / "servers" / "wikijs-mcp-server" / "server.py"
+ROOT = Path(__file__).resolve().parents[2]
 SERVER_DIR = ROOT / "servers" / "wikijs-mcp-server"
-
-EXPECTED_TOOLS = {
-    "wikijs_create_page",
-    "wikijs_get_page",
-    "wikijs_list_pages",
-    "wikijs_search_pages",
-    "wikijs_update_page",
-    "wikijs_delete_page",
-    "wikijs_move_page",
-    "wikijs_get_page_history",
-    "wikijs_mark_verified",
-    "wikijs_get_verified_refs",
-}
+SERVER_PY = SERVER_DIR / "server.py"
 
 
-def _get_defined_functions() -> set[str]:
+def _mcp_tool_functions() -> set[str]:
+    """Names of every function decorated with @mcp.tool(...) in server.py.
+
+    This is the single source of truth for the expected tool set. It is parsed
+    statically, so it needs no credentials and no import. @mcp.tool() is used
+    without a name= argument, so each tool registers under its function name.
+    """
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
-    return {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            target = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if (
+                isinstance(target, ast.Attribute)
+                and target.attr == "tool"
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "mcp"
+            ):
+                names.add(node.name)
+    return names
+
+
+def _registered_tool_names(monkeypatch) -> set[str]:
+    """Tools the server actually registers, imported without credentials.
+
+    Deletes any local WIKIJS_API_URL/TOKEN first: import must succeed without
+    them, since the client is built lazily on first tool call (server._get_client
+    / tools/config.py).
+    """
+    monkeypatch.delenv("WIKIJS_API_URL", raising=False)
+    monkeypatch.delenv("WIKIJS_API_TOKEN", raising=False)
+    sys.path.insert(0, str(SERVER_DIR))
+    sys.modules.pop("server", None)
+
+    import server
+
+    return {tool.name for tool in asyncio.run(server.mcp.list_tools())}
 
 
 def test_server_file_exists():
@@ -36,28 +67,26 @@ def test_server_is_valid_python():
     ast.parse(SERVER_PY.read_text(encoding="utf-8"))
 
 
-def test_all_tools_defined():
-    """All expected @mcp.tool() handlers are defined in server.py."""
-    defined = _get_defined_functions()
-    missing = EXPECTED_TOOLS - defined
-    assert not missing, f"Missing tool functions: {sorted(missing)}"
+def test_at_least_one_tool_is_defined():
+    """Guards the deriver itself: if the AST walk stopped matching @mcp.tool()
+    (e.g. the decorator was renamed), the expected set would silently go empty and
+    the comparison below would pass vacuously."""
+    assert _mcp_tool_functions(), "no @mcp.tool() functions found in server.py"
 
 
-def test_server_module_actually_imports_and_registers_tools_without_credentials(monkeypatch):
-    """Real import + tool registration, not just ast.parse — regression guard
-    against an import that would only fail at actual `mcp.run()` time (e.g. a
-    removed SDK symbol). Deletes any local WIKIJS_API_URL/TOKEN first: import
-    must succeed without them, since the client is constructed lazily on
-    first tool call (see server._get_client / servers/wikijs-mcp-server/tools/config.py).
+def test_registered_tools_match_the_defined_tools(monkeypatch):
+    """The runtime-registered tool set equals the @mcp.tool() functions in
+    server.py — complete and derived from one source, not a hand-maintained list.
+
+    Doubles as a regression guard against an import that would only fail at
+    mcp.run() time (e.g. a removed SDK symbol): import must succeed without
+    credentials (see _registered_tool_names).
     """
-    monkeypatch.delenv("WIKIJS_API_URL", raising=False)
-    monkeypatch.delenv("WIKIJS_API_TOKEN", raising=False)
-    sys.path.insert(0, str(SERVER_DIR))
-    sys.modules.pop("server", None)
-    import asyncio
+    defined = _mcp_tool_functions()
+    registered = _registered_tool_names(monkeypatch)
 
-    import server
-
-    tool_names = {t.name for t in asyncio.run(server.mcp.list_tools())}
-    missing = EXPECTED_TOOLS - tool_names
-    assert not missing, f"Registered tools missing at runtime: {sorted(missing)}"
+    assert registered == defined, (
+        "registered tools differ from the @mcp.tool() functions in server.py: "
+        f"only defined={sorted(defined - registered)}, "
+        f"only registered={sorted(registered - defined)}"
+    )
