@@ -7,6 +7,7 @@ import os
 import pytest
 from doccheck import planner, projects
 from tools import history
+from tools.client import WikiJsError
 
 from tests.doccheck_helpers import STAMP, FakeWiki, commit, git, make_repo
 
@@ -224,6 +225,25 @@ def test_a_verified_page_that_cannot_be_read_is_blocked(root):
     wiki = FakeWiki({("plugin/hub", "de"): "x"})
     listing = planner.list_all_pages(wiki)
     wiki.pages.clear()
+
+    (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
+
+    assert project.pages[0].state == "blocked"
+    assert "not readable" in project.pages[0].reason
+
+
+def test_a_transient_api_error_on_one_page_blocks_only_that_page(root):
+    """A WikiJsError (timeout, 5xx) from one page read must block that page, not abort the
+    whole plan — a single flaky page would otherwise stop every project's planning (#44)."""
+    repo = make_repo(root, "plugin")
+    verified("plugin/hub", git(repo, "rev-parse", "HEAD"))
+    wiki = FakeWiki({("plugin/hub", "de"): "x"})
+    listing = planner.list_all_pages(wiki)
+
+    def boom(path, locale="en", *, full=False):
+        raise WikiJsError("Request timed out. Please try again.")
+
+    wiki.get_page_by_path = boom  # type: ignore[method-assign]
 
     (project,) = planner.build_plan(listing, root, client=wiki, fetch=False).projects
 

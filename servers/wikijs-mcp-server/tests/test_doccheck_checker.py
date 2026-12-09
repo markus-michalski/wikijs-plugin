@@ -896,6 +896,51 @@ def test_one_unreadable_page_does_not_stop_the_project(tmp_path):
     assert "`plugin/b` (en): offen (not readable" in report(result)
 
 
+def test_an_api_error_on_one_page_does_not_stop_the_project(tmp_path, monkeypatch):
+    """A WikiJsError (timeout, 5xx) while fetching one page for the runs blocks that page,
+    the rest of the project still finishes — not an aborted project (#44)."""
+    world = World(tmp_path)
+    project = world.plan()
+    original = world.wiki.get_page_by_path
+
+    def flaky(path, locale="en", **options):
+        if path == "plugin/b":
+            raise WikiJsError("Request timed out. Please try again.")
+        return original(path, locale, **options)
+
+    monkeypatch.setattr(world.wiki, "get_page_by_path", flaky)
+
+    result = checker.check_project(project, world.wiki, Reviewer(), world.reports / "r1")
+
+    assert result.error == ""
+    assert verified() == ["a"]
+    assert "`plugin/b` (en): offen (not readable" in report(result)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"pages": {file_of("a"): STAMP}, "answers": {}},  # the #44 case: no "fingerprint" key
+        {"fingerprint": "deadbeef", "answers": {}},  # no "pages"
+        {"fingerprint": "deadbeef", "pages": {file_of("a"): STAMP}},  # no "answers"
+        "not even a record",  # a wholly malformed entry
+    ],
+    ids=["no-fingerprint", "no-pages", "no-answers", "not-a-dict"],
+)
+def test_an_incomplete_state_entry_is_outdated_not_a_crash(tmp_path, bad):
+    """A half-written entry from a crashed run (or a hand-edited file) lacks keys the check
+    reads directly. It is dropped as outdated instead of raising a KeyError the failure
+    handling does not catch (#44)."""
+    world = World(tmp_path, names=("a",))
+    world.reports.mkdir(parents=True)
+    state.save(world.reports / "state.json", "plugin", [bad])
+
+    result = world.check(Reviewer())
+
+    assert result.error == ""
+    assert verified() == ["a"]
+
+
 # --- what is recorded about the check --------------------------------------------------
 
 

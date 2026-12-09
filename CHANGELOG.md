@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length and, for pages over the read limit, also refuses a shorter rewrite that lost the page's ending, and a truncated version flags that it cannot be rolled back through the tools (#40)
 
+- API requests that are safe to repeat (everything except creating a page) are retried a few times on a timeout and on HTTP 429, 502, 503 and 504, waiting for the server's `Retry-After` if it sends one, so a short outage no longer aborts a long `doc-check` run (#44)
+- A page that cannot be read no longer aborts a whole `doc-check` plan or project: it is reported as not readable and the run continues, and a state entry that is missing data is treated as outdated instead of crashing the run (#44)
+- A non-JSON answer from Wiki.js (for example a proxy login or maintenance page with HTTP 200) now raises an error that names the HTTP status and content type (#44)
+
 ### Security
 - CI workflow hardened: least-privilege `permissions: contents: read`, third-party actions pinned to commit SHAs (kept current by Dependabot), and checkout no longer persists the `GITHUB_TOKEN` (#43)
 

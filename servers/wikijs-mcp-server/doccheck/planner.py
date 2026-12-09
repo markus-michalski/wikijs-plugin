@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from tools import history, pages
+from tools.client import WikiJsError
 from tools.validation import MAX_PAGE_LIMIT
 
 from doccheck import projects
@@ -70,7 +71,8 @@ def _state(
     try:
         # The listing comes from the search index, which can lag behind an edit.
         updated_at = pages.get_page(client, path=path, locale=locale).get("updatedAt")
-    except ValueError as error:
+    except (ValueError, WikiJsError) as error:
+        # A transient API error on one page blocks only that page, not the whole plan.
         return PagePlan(path, locale, "blocked", f"not readable: {error}")
     if verified["page_updated_at"] != updated_at:
         return PagePlan(path, locale, "check", "page changed since verification")

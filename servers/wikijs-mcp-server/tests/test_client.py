@@ -39,9 +39,11 @@ class Recorder:
         return [r for r in self.requests if r.method == method and r.url.path == path]
 
 
-def make_client(routes: dict[str, object] | None = None, base_url: str = BASE_URL):
+def make_client(routes: dict[str, object] | None = None, base_url: str = BASE_URL, **kwargs):
     recorder = Recorder(routes)
-    client = WikiJsClient(base_url, "test-token", transport=httpx.MockTransport(recorder))
+    # Never wait on the wall clock in tests; retry timing is asserted explicitly where it matters.
+    kwargs.setdefault("sleep", lambda _seconds: None)
+    client = WikiJsClient(base_url, "test-token", transport=httpx.MockTransport(recorder), **kwargs)
     return client, recorder
 
 
@@ -139,6 +141,146 @@ class TestRequest:
         client = WikiJsClient(BASE_URL, "t", transport=httpx.MockTransport(handler))
         with pytest.raises(WikiJsError, match="timed out"):
             client.search_pages("hello")
+
+
+class TestRetry:
+    """An unattended run is long; a single transient failure must not abort it (#44)."""
+
+    search = f"GET /_api/sites/{SITE_ID}/pages/search"
+    ok = {"results": [], "totalHits": 0}
+
+    def _flaky(self, fail_times, make_failure):
+        """A search handler that fails the first `fail_times` calls, then succeeds.
+
+        `make_failure` builds a fresh failure each call (or raises) so no response is reused.
+        """
+        state = {"n": 0}
+
+        def handler(request):
+            if request.url.path == "/_api/bootstrap":
+                return httpx.Response(200, json={"site": {"id": SITE_ID}})
+            state["n"] += 1
+            if state["n"] <= fail_times:
+                return make_failure()
+            return httpx.Response(200, json=self.ok)
+
+        return handler, state
+
+    def _client(self, handler, **kwargs):
+        sleeps: list[float] = []
+        kwargs.setdefault("sleep", sleeps.append)
+        kwargs.setdefault("backoff_base", 0.01)
+        kwargs.setdefault("site_id", SITE_ID)
+        client = WikiJsClient(BASE_URL, "t", transport=httpx.MockTransport(handler), **kwargs)
+        return client, sleeps
+
+    def test_timeout_on_an_idempotent_request_is_retried_then_succeeds(self):
+        def raise_timeout():
+            raise httpx.TimeoutException("slow")
+
+        handler, state = self._flaky(1, raise_timeout)
+        client, sleeps = self._client(handler)
+        client.search_pages("hello")
+        assert state["n"] == 2
+        assert len(sleeps) == 1
+
+    def test_a_non_retryable_status_is_raised_without_retrying(self):
+        handler, state = self._flaky(99, lambda: httpx.Response(403, json={"message": "nope"}))
+        client, sleeps = self._client(handler)
+        with pytest.raises(WikiJsError, match="403"):
+            client.search_pages("hello")
+        assert state["n"] == 1
+        assert sleeps == []
+
+    @pytest.mark.parametrize("status", [429, 502, 503, 504])
+    def test_retryable_status_is_retried_then_succeeds(self, status):
+        handler, state = self._flaky(1, lambda: httpx.Response(status, text="try later"))
+        client, sleeps = self._client(handler)
+        client.search_pages("hello")
+        assert state["n"] == 2
+        assert len(sleeps) == 1
+
+    def test_retries_are_bounded_and_then_raise(self):
+        handler, state = self._flaky(99, lambda: httpx.Response(503, json={"message": "down"}))
+        client, sleeps = self._client(handler, max_retries=3)
+        with pytest.raises(WikiJsError, match="503"):
+            client.search_pages("hello")
+        assert state["n"] == 4  # one initial attempt plus three retries
+        assert len(sleeps) == 3
+
+    def test_retry_after_header_in_seconds_is_honoured(self):
+        handler, state = self._flaky(
+            1, lambda: httpx.Response(429, headers={"Retry-After": "7"}, json={"m": "x"})
+        )
+        client, sleeps = self._client(handler)
+        client.search_pages("hello")
+        assert state["n"] == 2
+        assert sleeps == [7.0]
+
+    def test_retry_after_as_http_date_is_honoured(self):
+        from datetime import datetime, timedelta, timezone
+        from email.utils import format_datetime
+
+        when = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=12))
+        handler, state = self._flaky(
+            1, lambda: httpx.Response(503, headers={"Retry-After": when}, json={"m": "x"})
+        )
+        client, sleeps = self._client(handler)
+        client.search_pages("hello")
+        assert state["n"] == 2
+        assert len(sleeps) == 1
+        assert 0 < sleeps[0] <= 12.0
+
+    def test_a_non_idempotent_post_is_not_retried(self):
+        state = {"n": 0}
+
+        def handler(request):
+            state["n"] += 1
+            return httpx.Response(503, json={"message": "down"})
+
+        client, sleeps = self._client(handler)
+        with pytest.raises(WikiJsError, match="503"):
+            client.create_page(path="x", title="X", content="c", description="d", locale="en",
+                               editor="markdown", is_published=False, tags=[])
+        assert state["n"] == 1
+        assert sleeps == []
+
+    def test_a_timeout_on_a_post_is_not_retried(self):
+        state = {"n": 0}
+
+        def handler(request):
+            state["n"] += 1
+            raise httpx.TimeoutException("slow")
+
+        client, _ = self._client(handler)
+        with pytest.raises(WikiJsError, match="timed out"):
+            client.create_page(path="x", title="X", content="c", description="d", locale="en",
+                               editor="markdown", is_published=False, tags=[])
+        assert state["n"] == 1
+
+
+class TestNonJsonResponse:
+    """A proxy login or maintenance page answers 200 with HTML, not JSON (#44)."""
+
+    def test_non_json_body_raises_with_status_and_content_type(self):
+        route = f"GET /_api/sites/{SITE_ID}/tags"
+        html = httpx.Response(200, text="<html>login</html>", headers={"content-type": "text/html"})
+        client, _ = make_client({route: html})
+        with pytest.raises(WikiJsError, match="non-JSON.*200.*text/html"):
+            client.list_tags()
+
+    def test_non_json_page_read_raises_with_content_type(self):
+        h = path_hash("some/path")
+        html = httpx.Response(200, text="<html>maintenance</html>", headers={"content-type": "text/html"})
+        client, _ = make_client({f"GET /_api/sites/{SITE_ID}/pages/{h}": html})
+        with pytest.raises(WikiJsError, match="text/html"):
+            client.get_page_by_path("some/path", "en")
+
+    def test_missing_content_type_is_reported_as_unknown(self):
+        route = f"GET /_api/sites/{SITE_ID}/tags"
+        client, _ = make_client({route: httpx.Response(200, content=b"not json", headers={})})
+        with pytest.raises(WikiJsError, match="content type unknown"):
+            client.list_tags()
 
 
 def _search_result(page_id, path, locale, **extra):

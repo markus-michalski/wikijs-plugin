@@ -173,6 +173,18 @@ def _judged(record: Record) -> list[dict[str, Any]]:
     return findings
 
 
+def _usable(record: Record) -> bool:
+    """A state entry half-written by a crashed run, or hand-edited, may lack the keys the
+    check reads. Such an entry is treated as outdated (dropped) instead of crashing the run
+    with a KeyError the failure handling does not catch."""
+    return (
+        isinstance(record, dict)
+        and "fingerprint" in record
+        and isinstance(record.get("pages"), dict)
+        and isinstance(record.get("answers"), dict)
+    )
+
+
 def _missing(record: Record) -> list[str]:
     missing = [label for label in _RUNS if label not in record["answers"]]
     if not missing and _numbered(record) and "adjudication" not in record["answers"]:
@@ -189,7 +201,8 @@ def _write_pages(project: ProjectPlan, client: Any, destination: Path) -> dict[s
             if not file.resolve().is_relative_to(destination.resolve()):
                 raise ValueError("path leaves the working directory")
             fetched = pages.get_page(client, path=page.path, locale=page.locale, full=True)
-        except ValueError as error:
+        except (ValueError, WikiJsError) as error:
+            # A transient API error on one page blocks only that page, not the project.
             page.reason = f"not readable: {error}"
             continue
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +262,9 @@ class _Check:
         self.records = [
             record
             for record in earlier
-            if record["fingerprint"] == fingerprint and (self._unchanged(record) or self._current_findings(record))
+            if _usable(record)
+            and record["fingerprint"] == fingerprint
+            and (self._unchanged(record) or self._current_findings(record))
         ]
         self.result.earlier = {file for record in self.records for file in self._answered(record)}
         # An unfinished batch is only worth finishing while all its pages still need the answers
