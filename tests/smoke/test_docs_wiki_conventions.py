@@ -301,3 +301,9 @@ def test_without_the_wiki_the_step_still_runs_and_says_what_is_missing():
 def test_the_checklist_covers_the_rules():
     for expected in ("Nachbarseiten", "Unterstuetzte Versionen", "Upgrade-Anleitungen nur bei bestaetigtem"):
         assert expected in CHECKLIST
+
+
+def test_content_update_passes_expected_updated_at_against_concurrent_edits():
+    """#41: updating an existing live page's content must pass its updatedAt as
+    expectedUpdatedAt so a concurrent edit is not silently overwritten."""
+    assert "expectedUpdatedAt" in SKILL

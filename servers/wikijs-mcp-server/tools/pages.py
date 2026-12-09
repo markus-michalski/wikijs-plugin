@@ -329,6 +329,26 @@ def _guard_against_content_shrink(*, new_content: str, old_content: str, confirm
     )
 
 
+def _guard_against_stale_update(*, expected: str, current: str | None) -> None:
+    """Refuse an update when the page changed since the caller read it (#41).
+
+    `expected` is the updatedAt the caller saw (from wikijs_get_page); `current`
+    is the page's updatedAt now. They differ when someone edited the page in
+    between — wikijs_update_page's content REPLACES the whole page, so proceeding
+    would overwrite that edit with no signal. When `current` is unknown (the API
+    did not return it) there is nothing to compare, so the update proceeds: the
+    issue accepts that small race window.
+    """
+    if current is None or expected == current:
+        return
+    raise ValueError(
+        f"Refusing update: the page changed since you read it (expectedUpdatedAt "
+        f"{expected!r}, current updatedAt {current!r}). Someone edited it in the "
+        "meantime. Re-read it with wikijs_get_page, redo your change on the current "
+        "content, then retry."
+    )
+
+
 def update_page(
     client: WikiJsClient,
     *,
@@ -344,6 +364,7 @@ def update_page(
     source_ref: str = "",
     summary: str = "",
     confirm_content_shrink: bool = False,
+    expected_updated_at: str | None = None,
     locale_relations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     locale = validate_locale(locale)
@@ -367,13 +388,18 @@ def update_page(
     resolved_id = page_id
     current_page: dict[str, Any] | None = None
 
+    # Wiki.js 3 updates are partial (PATCH): title/description/tags need no
+    # fetch-and-resend. The current page is fetched only to guard against an
+    # accidental content overwrite (compared untruncated, full=True, #40) or a
+    # concurrent edit (expectedUpdatedAt, #41). A metadata-only update with
+    # neither guard needs no fetch at all.
+    need_full = content is not None
+    need_current = need_full or expected_updated_at is not None
+
     if resolved_id is None and path is not None:
-        # A content update needs the UNTRUNCATED current page so the shrink guard
-        # below compares against the real length, not a truncated-read length
-        # (#40). A metadata-only update keeps the cheaper truncated read.
         current_page = (
             client.get_page_by_path(path, locale, full=True)
-            if content is not None
+            if need_full
             else client.get_page_by_path(path, locale)
         )
         if not current_page:
@@ -383,23 +409,23 @@ def update_page(
     if resolved_id is None:
         raise ValueError("Could not resolve page ID")
 
-    # Wiki.js 3 updates are partial (PATCH): only the fields passed are sent and
-    # changed, so title/description/tags need no fetch-and-resend. The current
-    # page is only needed to guard against an accidental content overwrite, and
-    # it is fetched untruncated (full=True) so the guard sees the real length —
-    # otherwise a near-100k rewrite of a 400k page would slip past the ratio
-    # check by comparing against the ~100k truncated read (#40).
+    if need_current and current_page is None:
+        current_page = client.get_page_by_id(resolved_id, full=need_full)
+        if not current_page:
+            raise ValueError(f"Page not found with ID: {resolved_id}")
+
+    if expected_updated_at is not None and current_page is not None:
+        _guard_against_stale_update(
+            expected=expected_updated_at, current=current_page.get("updatedAt")
+        )
+
     if content is not None:
-        if current_page is None:
-            current_page = client.get_page_by_id(resolved_id, full=True)
-            if not current_page:
-                raise ValueError(f"Page not found with ID: {resolved_id}")
         _guard_against_content_shrink(
             new_content=content,
             # "" (not missing) if the API response ever omits the field —
             # treated as an empty page, so the guard fails open rather than
             # blocking on data it can't actually compare.
-            old_content=current_page.get("content") or "",
+            old_content=(current_page or {}).get("content") or "",
             confirmed=confirm_content_shrink,
         )
 

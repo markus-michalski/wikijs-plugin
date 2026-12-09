@@ -851,3 +851,71 @@ class TestGetPageVersionTruncation:
         result = pages.get_page_version(client, version_id="v1", page_id=PID)
         assert result["truncated"] is False
         assert "note" not in result
+
+
+class TestUpdatePageConcurrentEditGuard:
+    """#41: an optional expectedUpdatedAt refuses the update when the page changed
+    since it was read, so a concurrent edit is not silently overwritten."""
+
+    _UPDATED_AT = "2026-12-09T10:00:00.000Z"
+
+    def _client(self) -> MagicMock:
+        page = {
+            "id": PID, "path": "test/page", "title": "T",
+            "content": "# Existing content that is long enough for the guard checks here.",
+            "locale": "en", "updatedAt": self._UPDATED_AT,
+        }
+        return make_client(
+            get_page_by_id=MagicMock(return_value=page),
+            get_page_by_path=MagicMock(return_value=page),
+        )
+
+    def test_stale_expected_updated_at_is_rejected(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(
+                client, page_id=PID,
+                content="# A different body, also long enough to pass the shrink guard here.",
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        client.update_page.assert_not_called()
+
+    def test_error_names_the_mcp_parameter(self):
+        client = self._client()
+        with pytest.raises(ValueError) as exc_info:
+            pages.update_page(
+                client, page_id=PID,
+                content="# A different body, also long enough to pass the shrink guard here.",
+                expected_updated_at="2026-12-01T00:00:00.000Z",
+            )
+        message = str(exc_info.value)
+        assert "expectedUpdatedAt" in message
+        assert "expected_updated_at" not in message
+
+    def test_matching_expected_updated_at_allows_update(self):
+        client = self._client()
+        pages.update_page(
+            client, page_id=PID,
+            content="# A different body, also long enough to pass the shrink guard here.",
+            expected_updated_at=self._UPDATED_AT,
+        )
+        assert client.update_page.called
+
+    def test_guard_also_applies_to_metadata_only_update(self):
+        client = self._client()
+        with pytest.raises(ValueError, match="changed since you read it"):
+            pages.update_page(client, page_id=PID, is_published=True, expected_updated_at="2026-01-01T00:00:00.000Z")
+        client.update_page.assert_not_called()
+
+    def test_omitting_parameter_keeps_behaviour_and_fetches_nothing_for_metadata(self):
+        client = self._client()
+        pages.update_page(client, page_id=PID, is_published=True)
+        client.get_page_by_id.assert_not_called()
+        assert client.update_page.called
+
+    def test_fails_open_when_current_updated_at_is_unknown(self):
+        # Default fixture page carries no updatedAt: without something to compare,
+        # the guard must not block (the issue accepts a small race window).
+        client = make_client()
+        pages.update_page(client, page_id=PID, content="x", expected_updated_at="2026-01-01T00:00:00.000Z")
+        assert client.update_page.called

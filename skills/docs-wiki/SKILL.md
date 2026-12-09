@@ -198,6 +198,11 @@ neuen Sitzung):
    "Aufnahme und Anzeigebreite")
 3. Bei einem Draft das Gate durchlaufen. Dazu braucht es keinen neuen Lauf über Schritt 1 bis 5
 
+Beim Aktualisieren des Inhalts einer bestehenden Live-Seite zuerst `wikijs_get_page` lesen und deren
+`updatedAt` als `expectedUpdatedAt` an `wikijs_update_page` übergeben. So wird eine zwischenzeitliche
+fremde Bearbeitung (Wiki.js-Editor, zweite Sitzung) nicht lautlos überschrieben, sondern der Aufruf
+abgelehnt; dann die Seite neu lesen und die Änderung auf dem aktuellen Stand wiederholen.
+
 Der `sourceRef` für das Veröffentlichen kommt aus `wikijs_get_page_history` (Eintrag, mit dem der
 Draft angelegt wurde), nicht aus einem neuen `git rev-parse HEAD`. Das Ergebnis des Source-Checks
 steht nicht im Draft: `wikijs_mark_verified` nur setzen, wenn PASS (oder ein vom User freigegebenes

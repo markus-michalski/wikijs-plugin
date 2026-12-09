@@ -192,6 +192,7 @@ def wikijs_update_page(
     sourceRef: str = "",
     summary: str = "",
     confirmContentShrink: bool = False,
+    expectedUpdatedAt: str | None = None,
     localeRelations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Update an existing page in Wiki.js.
@@ -233,6 +234,10 @@ def wikijs_update_page(
             and also stored as the reason for change on the Wiki.js version.
         confirmContentShrink: Set True to confirm an intentional large content
             reduction and bypass the accidental-overwrite guard above.
+        expectedUpdatedAt: Optional concurrency guard. Pass the `updatedAt` you
+            got from wikijs_get_page; the update is refused if the page's
+            `updatedAt` has changed since (someone edited it in the meantime).
+            Omit it to keep today's behaviour (last write wins).
         localeRelations: Replace the page's translation set, e.g.
             [{"locale": "en", "path": "mcp/wikijs-plugin"}] (the WHOLE set; an empty
             list unlinks the page). Optional, a links-only update needs no content.
@@ -251,6 +256,7 @@ def wikijs_update_page(
         source_ref=sourceRef,
         summary=summary,
         confirm_content_shrink=confirmContentShrink,
+        expected_updated_at=expectedUpdatedAt,
         locale_relations=localeRelations,
     )
 

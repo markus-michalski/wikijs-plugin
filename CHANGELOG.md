@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `wikijs_get_page` gains a `full` parameter for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
+- `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since (#41)
 
 ### Changed
 - Nothing yet
