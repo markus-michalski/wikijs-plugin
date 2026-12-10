@@ -137,8 +137,12 @@ jobs:
       - name: Put claude on PATH
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # Non-strict for now: the plugin has known warnings (icon, marketplace
-      # description, bin/ folder, README install line). Switch to --strict
-      # once those are resolved (#49).
+      # Non-strict on purpose (#49): --strict would fail on the inherent bin/
+      # warning. claude.ai's plugin directory refuses a bin/ folder, but Claude
+      # Code loads the wrappers and .mcp.json runs bin/run-server by path, and
+      # this plugin is not submitted to that directory, so the wrappers stay in
+      # bin/. The marketplace description and README install line are fixed; only
+      # that accepted warning and the optional icon remain. See CONTRIBUTING.md
+      # "Plugin validation".
       - name: Validate plugin
         run: claude plugin validate .

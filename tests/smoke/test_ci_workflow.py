@@ -134,8 +134,9 @@ def test_ci_runs_the_suites_on_a_second_current_python_version():
 
 
 def test_ci_runs_plugin_validate_in_a_run_step():
-    """Issue #43: `claude plugin validate` runs in a real step (non-strict for
-    now, strict once the existing warnings are resolved in #49)."""
+    """Issue #43: `claude plugin validate` runs in a real step. It stays
+    non-strict on purpose (#49): --strict fails on the inherent bin/ warning,
+    which is accepted and documented in CONTRIBUTING.md."""
     assert any("claude plugin validate" in c for c in _all_run_commands()), (
         "CI must run claude plugin validate in a run step"
     )

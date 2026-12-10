@@ -81,6 +81,17 @@ file I/O in the server:
   blows past the MCP framework's per-call exception wrapping)
 - All file I/O uses `encoding="utf-8"` explicitly
 
+### Plugin validation
+
+`claude plugin validate .` runs in CI (non-strict). One warning is expected and
+accepted: the validator reports the files in `bin/` because claude.ai's plugin
+directory refuses a `bin/` folder. Claude Code itself loads these wrappers, the
+plugin's `.mcp.json` runs `bin/run-server` by path, and the plugin is not
+submitted to claude.ai's directory, so the wrappers stay in `bin/`. The
+validator also notes a missing icon (optional, not set). CI therefore stays
+non-strict on purpose: `--strict` would fail on the inherent `bin/` warning even
+though nothing is wrong.
+
 ## Development Commands
 
 Run from the repo root (or point at `servers/wikijs-mcp-server` for
