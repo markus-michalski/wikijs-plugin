@@ -10,7 +10,7 @@ For non-sensitive security questions, open a [Bug Report](https://github.com/mar
 
 ## Supported Versions
 
-wikijs-plugin has not yet reached a `1.0.0` release (currently `0.x`, pre-release). Security fixes land on the latest `main` — there is no parallel maintenance of older `0.x` versions.
+The current release line is `2.x`. Security fixes land on the latest `2.x` release (the tip of `main`) — there is no parallel maintenance of older `1.x` or earlier `2.x` minor versions.
 
 ## Code Review Requirements
 
@@ -71,7 +71,7 @@ If you accidentally commit a secret:
 
 ## Dependencies
 
-Python dependencies are declared in `requirements.txt` (runtime) and `requirements-dev.txt` (dev/test tooling). Dependabot scans weekly and opens PRs for updates. When adding dependencies:
+Python dependencies are declared in `requirements.txt` (runtime) and `requirements-dev.txt` (dev/test tooling). Dependabot scans monthly and opens PRs for updates. When adding dependencies:
 - Prefer well-maintained, popular packages
 - Check for known vulnerabilities (e.g. via `pip-audit`)
 - Add an upper bound in `requirements.txt` if a major bump is known to break this repo

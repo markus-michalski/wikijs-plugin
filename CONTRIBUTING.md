@@ -43,14 +43,19 @@ server in isolation), use `/wikijs-plugin:setup` — it creates the dedicated
 wikijs-plugin/
 ├── .claude-plugin/              # plugin.json + marketplace.json (ONLY these two files)
 ├── .mcp.json                    # MCP server registration
-├── bin/                         # OS-agnostic run-server wrapper (POSIX + Windows)
+├── bin/                         # OS-agnostic run-server + doc-check wrappers (POSIX + Windows)
 ├── requirements.txt             # runtime deps (installed by /wikijs-plugin:setup)
 ├── requirements-dev.txt         # + pytest/ruff/mypy
 ├── servers/wikijs-mcp-server/   # Python MCP server (Wiki.js 3 REST client)
 │   ├── run.py                   # stdio entry point
 │   ├── server.py                # @mcp.tool() registrations
-│   └── tools/                   # client.py, pages.py, validation.py, config.py
+│   ├── doc_check.py             # bin/doc-check entry point
+│   ├── doccheck/                # unattended source-check pipeline (planner, checker, state, lock, projects)
+│   └── tools/                   # client.py, pages.py, validation.py, config.py, db.py, history.py, screenshot_width.py
 ├── skills/docs-wiki/            # Skill orchestrating documentation sub-agents
+├── skills/source-check/         # Checks page claims against the source code
+├── skills/translation-check/    # Checks DE/EN pages read naturally, not literally translated
+├── skills/doc-check/            # Unattended source check of published pages (bin/doc-check)
 ├── skills/setup/                # First-time venv + .env setup
 └── tests/smoke/                 # Plugin-wide mandatory smoke tests
 ```

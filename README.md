@@ -10,7 +10,15 @@ Combines the previously separate [`wikijs-mcp-server`](https://github.com/markus
 
 ## Installation
 
-Install via the Claude Code plugin marketplace mechanism (`marketplace add` + `plugin install`), same as `mm-dev-toolkit`/`project-hub`. Then run `/wikijs-plugin:setup` — it creates a dedicated venv at `~/.wikijs-plugin/venv/` and copies the `.env` template.
+On Claude Code 2.1.275 or later, install in one step:
+
+```
+/plugin install wikijs-plugin --marketplace markus-michalski/wikijs-plugin
+```
+
+On older versions, add the marketplace first: `/plugin marketplace add markus-michalski/wikijs-plugin`, then `/plugin install wikijs-plugin`.
+
+Then run `/wikijs-plugin:setup` — it creates a dedicated venv at `~/.wikijs-plugin/venv/` and copies the `.env` template.
 
 Configure Wiki.js credentials in `~/.wikijs-plugin/.env`:
 
@@ -41,7 +49,7 @@ Python (`mcp[cli]` + `httpx`), dedicated venv — same pattern as `mm-dev-toolki
 | `wikijs_get_page` | Retrieve full page content and metadata |
 | `wikijs_list_pages` | List pages with pagination and filtering (page IDs are UUIDs) |
 | `wikijs_search_pages` | Full-text search across wiki pages |
-| `wikijs_delete_page` | Permanently delete pages |
+| `wikijs_delete_page` | Move pages to the recycle bin (restorable, not a permanent delete) |
 | `wikijs_move_page` | Move pages to new paths (optionally rewriting internal links) |
 | `wikijs_list_page_versions` | Wiki.js's own version history of a page (who, when, reason) |
 | `wikijs_get_page_version` | One past version with its content, e.g. to roll a page back |
@@ -52,6 +60,11 @@ Python (`mcp[cli]` + `httpx`), dedicated venv — same pattern as `mm-dev-toolki
 | `wikijs_get_page_history` | Read a page's logged change history (Phase 2, see below) |
 | `wikijs_mark_verified` | Record that a page was checked against the source code at a commit (local DB only) |
 | `wikijs_get_verified_refs` | Read the newest verified source ref per page and locale (local DB only) |
+
+> **Large pages:** `wikijs_get_page` and version reads return content over the read limit
+> truncated, flagged with `truncated: true` and `originalLength`, ending in a marker notice. Pass
+> `full: true` to get the complete content. A truncated read is refused on write-back, so it can
+> never overwrite the rest of a page.
 
 ### Skill (`skills/docs-wiki/`)
 
@@ -82,6 +95,17 @@ naturally instead of like a literal translation. `docs-wiki` runs it as a mandat
 publishing: FAIL blocks the publish, WARN asks you, PASS continues. It uses a shipped glossary of
 terms that stay as loanwords (e.g. "Cronjob"); add your own entries in
 `~/.wikijs-plugin/glossary.local.md` (optional, takes precedence over the shipped glossary).
+
+### Skill (`skills/doc-check/`)
+
+`/wikijs-plugin:doc-check` — the unattended source check for pages that are already published. It
+shows which projects are due (their pages have not been re-checked against the source for a while)
+and, after you agree, runs the `bin/doc-check` CLI for one project in the background: a separate,
+headless `claude` process checks each page against the current source at a target commit, records a
+verified ref for the pages that still match and writes a report. It never publishes or changes a
+page itself — it reports what is due and summarises the findings so you can decide on an update. Use
+it before a larger documentation update (big release, breaking changes, pages unchecked for a long
+time).
 
 ### Page-History Tracking
 
