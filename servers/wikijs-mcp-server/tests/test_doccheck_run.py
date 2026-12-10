@@ -10,7 +10,7 @@ import pytest
 from doccheck import checker, claude_run, planner
 from tools import history
 
-from tests.doccheck_helpers import FakeWiki, git, make_repo
+from tests.doccheck_helpers import FakeWiki, git, make_repo, verified_once
 
 
 def completed(stdout: str, returncode: int = 0, stderr: str = ""):
@@ -333,6 +333,7 @@ def setup(tmp_path):
     sha = git(repo, "rev-parse", "HEAD")
     for locale in ("de", "en"):
         history.log_page_change(page_path="plugin/hub", locale=locale, source_repo="plugin", source_ref=sha)
+        verified_once("plugin/hub", locale, "plugin", sha)
     wiki = FakeWiki(PAGES)
     (project,) = planner.build_plan(planner.list_all_pages(wiki), root, client=wiki, fetch=False).projects
     return project, wiki, repo, sha, tmp_path / "reports"
@@ -505,6 +506,7 @@ def test_large_projects_are_checked_in_batches_that_see_every_page(setup, tmp_pa
     names = [f"plugin/p{n:02}" for n in range(checker.PATHS_PER_RUN + 1)]
     for name in names:
         history.log_page_change(page_path=name, locale="en", source_repo="plugin", source_ref="x")
+        verified_once(name, "en", "plugin", "x")
     wiki = FakeWiki({(name, "en"): name for name in names})
     listing = planner.list_all_pages(wiki)
     (project,) = planner.build_plan(listing, root, client=wiki, fetch=False, only=["plugin"]).projects

@@ -316,6 +316,8 @@ ein anderer Ordner kommt über `--projects-root` oder `DOC_CHECK_PROJECTS_ROOT` 
 - Als verifiziert gilt eine Seite nur, wenn beide Läufe sie ohne Fundstelle bestehen, auch aus den
   übrigen Prüfungen des Projekts keine Fundstelle zu ihr vorliegt und sie sich während der Prüfung
   nicht geändert hat.
+- Eine Seite, die noch nie verifiziert war, markiert der Lauf auch dann nicht selbst. Der Bericht
+  führt sie als "wartet auf Bestätigung", mit den Werten für `wikijs_mark_verified`.
 - Findet ein Lauf eine nicht widerlegte Abweichung auf einer Seite mit Verified Ref, verliert sie
   diesen Status: `wikijs_get_verified_refs` liefert sie nicht mehr, und der nächste `plan` führt sie
   als offen.

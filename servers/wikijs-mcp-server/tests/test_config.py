@@ -7,11 +7,11 @@ from tools import config
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch, tmp_path):
-    for var in ("WIKIJS_API_URL", "WIKIJS_API_TOKEN", "WIKIJS_SITE_ID"):
+    for var in ("WIKIJS_API_URL", "WIKIJS_API_TOKEN", "WIKIJS_SITE_ID", "WIKIJS_ALLOW_HTTP"):
         monkeypatch.delenv(var, raising=False)
-    # No ~/.wikijs-plugin/.env and no cwd .env leaking into the test.
+    # Neither ~/.wikijs-plugin/.env nor a developer's .env may leak into the test.
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(config, "DEV_ENV_FILE", tmp_path / "dev.env")
 
 
 def test_returns_url_and_token(monkeypatch):

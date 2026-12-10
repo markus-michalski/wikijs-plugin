@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator
 
+from .private_files import make_private_dir, make_private_file
+
 # Retry settings for SQLITE_BUSY on network/cloud-sync paths — covers only
 # connection acquisition (see _connect_with_retry). A lock hit *during* a
 # statement inside the `with db_connection() as conn:` body is intentionally
@@ -36,7 +38,7 @@ _NETWORK_PATH_HINTS = (
 
 def get_db_path() -> Path:
     path = Path.home() / ".wikijs-plugin" / "wikijs-plugin.db"
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_private_dir(path.parent)
     return path
 
 
@@ -50,6 +52,7 @@ def get_connection() -> sqlite3.Connection:
     db_path = get_db_path()
     timeout = 30.0 if _is_network_path(db_path) else 5.0
     conn = sqlite3.connect(db_path, timeout=timeout)
+    make_private_file(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn

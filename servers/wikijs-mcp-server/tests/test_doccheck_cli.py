@@ -12,7 +12,7 @@ import pytest
 from doccheck import checker, claude_run, cli, lock, projects
 from tools import history
 
-from tests.doccheck_helpers import FakeWiki, commit, git, make_repo
+from tests.doccheck_helpers import FakeWiki, commit, git, make_repo, verified_once
 
 NAMES = ("a", "b", "c", "d", "e")
 
@@ -114,7 +114,7 @@ def test_run_reports_progress_and_the_result_of_each_project(wired, monkeypatch,
 
     captured = capsys.readouterr()
     assert "[1/1] a: 1 page(s)" in captured.out
-    assert "verified: 0 | still open: 1 | findings: 3 (2 confirmed) | report:" in captured.out
+    assert "verified: 0 | still open: 1 | to confirm: 0 | findings: 3 (2 confirmed) | report:" in captured.out
     assert captured.err == ""
     assert "Kein Projekt blockiert oder ausgelassen." in wired.summary()
     assert "## Seiten ohne Verlauf\n\nKeine." in wired.summary()
@@ -197,6 +197,47 @@ def test_a_lock_that_cannot_be_taken_ends_the_run_with_its_reason(wired, capsys)
 def test_the_plan_works_while_a_run_is_active(wired):
     with lock.single_run(wired.reports / "run.lock"):
         assert wired.main("plan") == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_the_report_folder_is_private(wired):
+    wired.reports.mkdir()
+    wired.reports.chmod(0o755)
+
+    assert wired.main("run", "--all") == 0
+
+    assert wired.reports.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("raised", [False, True], ids=["in-the-result", "raised"])
+def test_an_error_text_stays_on_one_line_in_the_summary(wired, monkeypatch, raised):
+    wired.errors["a"] = "broken\n## EXTRA"
+    if raised:
+
+        def fail(project, *args, **options):
+            raise projects.ProjectError("broken\n## EXTRA")
+
+        monkeypatch.setattr(checker, "check_project", fail)
+
+    assert wired.main("run", "--all") == 1
+
+    assert "broken ## EXTRA" in wired.summary()
+    assert "\n## EXTRA" not in wired.summary()
+
+
+def test_pages_waiting_for_confirmation_are_counted_apart_from_open_ones(wired, monkeypatch, capsys):
+    def waiting(project, client, ask, report_dir, **options):
+        result = checker.ProjectResult(project.repo, [], [], [], "", report_dir / "a.md")
+        result.unconfirmed = {("a/hub", "en"): "t"}
+        return result
+
+    monkeypatch.setattr(checker, "check_project", waiting)
+
+    assert wired.main("run", "--project", "a") == 0
+
+    expected = "verified: 0 | still open: 0 | to confirm: 1 |"
+    assert expected in capsys.readouterr().out
+    assert expected in wired.summary()
 
 
 def test_an_unknown_project_name_is_an_error(wired, capsys):
@@ -423,6 +464,7 @@ def test_a_whole_run_from_command_line_to_verified_page(monkeypatch, tmp_path):
     released = commit(origin, "src/app.txt", "released")
     git(origin, "tag", "v1.0.0")
     history.log_page_change(page_path="plugin/hub", locale="en", source_repo="plugin", source_ref="x")
+    verified_once("plugin/hub", "en", "plugin", "x")
     wiki = FakeWiki({("plugin/hub", "en"): "Hello"})
     log = tmp_path / "calls.jsonl"
     fake = tmp_path / "bin" / "claude"

@@ -10,12 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `WIKIJS_ALLOW_HTTP=1` allows a wiki that is only reachable over `http` (see Changed)
 - `wikijs_get_page` gains a `full` parameter (by id or path) for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
 - `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
 - CI audits the runtime dependencies with `pip-audit` in its own non-required job, so a new advisory cannot block unrelated merges (#42)
 - CI also runs on Python 3.13 besides 3.11, and runs `claude plugin validate` (#43)
 
 ### Changed
+- **Breaking: `WIKIJS_API_URL` must use `https`, because every request carries the token.** `http` still works for `localhost`. For another `http` address add `WIKIJS_ALLOW_HTTP=1`; until then the MCP server does not start
+- **`doc-check` no longer verifies a page on its own the first time.** The report lists it as waiting for confirmation, and the `doc-check` skill asks you before marking it
+- Without `~/.wikijs-plugin/.env`, only the `.env` in the server directory is read, no longer one in a parent directory
+- `sourceRepo` accepts letters, digits and `_ . -`; `sourceRef` also `/ +`; neither may start with `-`. Older entries with other characters are ignored: a page with such a ref gets a full check, and a page with only such a repository name has to be published again with a valid `sourceRepo`
+- On Linux and macOS `~/.wikijs-plugin`, its `.env`, history database and reports are readable by your user only
+- The headless `doc-check` call loads no setting files, and its source clone contains links as plain files
+- Report texts quoted from pages and code are kept on one line and shortened
+- `docs-wiki` checks image URLs before calling `curl`, requests them over `https` (except on an `http`-only wiki) and follows at most three redirects
 - For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
 - `httpx` and `python-dotenv` now have an upper major bound in `requirements.txt`, so the eager setup upgrade stays within a tested major (#42)
 - The `doc-check` plan no longer runs a full draft search for every chunk of the page listing, which saves a request per 200 pages on a large wiki. Internally the page check was split into smaller steps, the tools share one page lookup, and the plugin's `.mcp.json` no longer overrides `CLAUDE_PLUGIN_ROOT` with a fixed path that nothing read (#47)
