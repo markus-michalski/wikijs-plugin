@@ -63,8 +63,9 @@ Python (`mcp[cli]` + `httpx`), dedicated venv — same pattern as `mm-dev-toolki
 
 > **Large pages:** `wikijs_get_page` and version reads return content over the read limit
 > truncated, flagged with `truncated: true` and `originalLength`, ending in a marker notice. Pass
-> `full: true` to get the complete content. A truncated read is refused on write-back, so it can
-> never overwrite the rest of a page.
+> `full: true` to `wikijs_get_page` to get the complete content of the current page; a truncated
+> past version can only be restored in the Wiki.js UI. A truncated read is refused on write-back,
+> so it can never overwrite the rest of a page.
 
 ### Skill (`skills/docs-wiki/`)
 

@@ -82,6 +82,7 @@ def test_gitattributes_defines_default_and_windows_line_endings():
     content = (ROOT / ".gitattributes").read_text(encoding="utf-8")
     assert "* text=auto eol=lf" in content
     assert "*.cmd text eol=crlf" in content
+    assert "*.ps1 text eol=crlf" in content
 
 
 def test_run_server_wrapper_actually_launches_python():

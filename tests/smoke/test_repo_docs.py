@@ -49,7 +49,13 @@ def test_readme_delete_tool_is_not_described_as_permanent():
 
 def test_readme_documents_doc_check():
     """The doc-check skill and its unattended runner must be documented."""
-    assert "doc-check" in README
+    assert "/wikijs-plugin:doc-check" in README
+    assert "bin/doc-check" in README
+
+
+def test_readme_has_the_install_command_line():
+    """The README names the command that installs the plugin from its marketplace."""
+    assert "/plugin install wikijs-plugin --marketplace markus-michalski/wikijs-plugin" in README
 
 
 def test_contributing_architecture_tree_is_current():
