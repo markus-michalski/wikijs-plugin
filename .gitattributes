@@ -1,4 +1,10 @@
-bin/run-server text eol=lf
-bin/run-server.cmd text eol=crlf
-bin/doc-check text eol=lf
-bin/doc-check.cmd text eol=crlf
+# Default: treat files as text and normalise to LF on checkout, so a Windows
+# checkout with core.autocrlf is not full of CRLF (#49). Git still leaves
+# detected binary files untouched.
+* text=auto eol=lf
+
+# Windows batch and PowerShell wrappers must stay CRLF to run correctly.
+# This keeps bin/run-server.cmd and bin/doc-check.cmd as CRLF while the LF
+# shell wrappers (bin/run-server, bin/doc-check) follow the default above.
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

@@ -1,5 +1,6 @@
 {
   "name": "wikijs-plugin",
+  "description": "Wiki.js integration for Claude Code: the wikijs-plugin MCP server plus its documentation skills (docs-wiki, source-check, translation-check, doc-check).",
   "owner": {
     "name": "markus-michalski"
   },

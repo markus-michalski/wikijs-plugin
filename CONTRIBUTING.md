@@ -43,14 +43,19 @@ server in isolation), use `/wikijs-plugin:setup` — it creates the dedicated
 wikijs-plugin/
 ├── .claude-plugin/              # plugin.json + marketplace.json (ONLY these two files)
 ├── .mcp.json                    # MCP server registration
-├── bin/                         # OS-agnostic run-server wrapper (POSIX + Windows)
+├── bin/                         # OS-agnostic run-server + doc-check wrappers (POSIX + Windows)
 ├── requirements.txt             # runtime deps (installed by /wikijs-plugin:setup)
 ├── requirements-dev.txt         # + pytest/ruff/mypy
 ├── servers/wikijs-mcp-server/   # Python MCP server (Wiki.js 3 REST client)
 │   ├── run.py                   # stdio entry point
 │   ├── server.py                # @mcp.tool() registrations
-│   └── tools/                   # client.py, pages.py, validation.py, config.py
+│   ├── doc_check.py             # bin/doc-check entry point
+│   ├── doccheck/                # unattended source-check pipeline (planner, checker, state, lock, projects)
+│   └── tools/                   # client.py, pages.py, validation.py, config.py, db.py, history.py, screenshot_width.py
 ├── skills/docs-wiki/            # Skill orchestrating documentation sub-agents
+├── skills/source-check/         # Checks page claims against the source code
+├── skills/translation-check/    # Checks DE/EN pages read naturally, not literally translated
+├── skills/doc-check/            # Unattended source check of published pages (bin/doc-check)
 ├── skills/setup/                # First-time venv + .env setup
 └── tests/smoke/                 # Plugin-wide mandatory smoke tests
 ```
@@ -75,6 +80,17 @@ file I/O in the server:
   `server._get_client()` for why (`SystemExit` is a `BaseException` and
   blows past the MCP framework's per-call exception wrapping)
 - All file I/O uses `encoding="utf-8"` explicitly
+
+### Plugin validation
+
+`claude plugin validate .` runs in CI (non-strict). One warning is expected and
+accepted: the validator reports the files in `bin/` because claude.ai's plugin
+directory refuses a `bin/` folder. Claude Code itself loads these wrappers, the
+plugin's `.mcp.json` runs `bin/run-server` by path, and the plugin is not
+submitted to claude.ai's directory, so the wrappers stay in `bin/`. The
+validator also notes a missing icon (optional, not set). CI therefore stays
+non-strict on purpose: `--strict` would fail on the inherent `bin/` warning even
+though nothing is wrong.
 
 ## Development Commands
 

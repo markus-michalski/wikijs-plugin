@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent.parent
 MCP_JSON = ROOT / ".mcp.json"
 PLUGIN_JSON = ROOT / ".claude-plugin" / "plugin.json"
+MARKETPLACE_JSON = ROOT / ".claude-plugin" / "marketplace.json"
 RUN_SERVER = ROOT / "bin" / "run-server"
 RUN_SERVER_CMD = ROOT / "bin" / "run-server.cmd"
 REQUIREMENTS = ROOT / "requirements.txt"
@@ -29,6 +30,13 @@ def test_mcp_json_is_valid_json():
 
 def test_plugin_json_is_valid_json():
     json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))
+
+
+def test_marketplace_manifest_has_description():
+    """`claude plugin validate` wants a top-level marketplace description; its
+    absence is one of the warnings --strict treats as an error (#49)."""
+    manifest = json.loads(MARKETPLACE_JSON.read_text(encoding="utf-8"))
+    assert manifest.get("description", "").strip(), "marketplace.json needs a top-level description"
 
 
 def test_mcp_json_command_has_no_hardcoded_venv_subpath():
@@ -67,10 +75,14 @@ def test_run_server_cmd_wrapper_targets_windows_venv():
     assert "Scripts\\python.exe" in content
 
 
-def test_gitattributes_pins_wrapper_line_endings():
+def test_gitattributes_defines_default_and_windows_line_endings():
+    """A default line ending for every text file (so a fresh Windows checkout
+    with core.autocrlf is not full of CRLF), while Windows batch/PowerShell
+    wrappers stay CRLF (#49)."""
     content = (ROOT / ".gitattributes").read_text(encoding="utf-8")
-    assert "bin/run-server text eol=lf" in content
-    assert "bin/run-server.cmd text eol=crlf" in content
+    assert "* text=auto eol=lf" in content
+    assert "*.cmd text eol=crlf" in content
+    assert "*.ps1 text eol=crlf" in content
 
 
 def test_run_server_wrapper_actually_launches_python():

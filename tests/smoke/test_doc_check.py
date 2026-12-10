@@ -25,8 +25,9 @@ def test_wrappers_go_through_the_venv_launcher():
         assert launcher in content
         assert "doc_check.py" in content
     attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
-    assert "bin/doc-check text eol=lf" in attributes
-    assert "bin/doc-check.cmd text eol=crlf" in attributes
+    # doc-check follows the default LF; doc-check.cmd is pinned CRLF by *.cmd (#49).
+    assert "* text=auto eol=lf" in attributes
+    assert "*.cmd text eol=crlf" in attributes
 
 
 # --- the slash command ------------------------------------------------------------------
