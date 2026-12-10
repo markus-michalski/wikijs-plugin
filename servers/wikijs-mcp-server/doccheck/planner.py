@@ -125,7 +125,7 @@ def build_plan(
     def several_sources(key: Key) -> str:
         """A page fed by several checkouts cannot be judged against one of them."""
         repos = repos_of(key)
-        distinct = {checkouts[name] for repo in repos if (name := repo.split("/")[-1]) in checkouts}
+        distinct = {checkouts[repo] for repo in repos if repo in checkouts}
         return f"several source repositories: {', '.join(sorted(repos))}" if len(distinct) > 1 else ""
 
     plans: list[ProjectPlan] = []
@@ -133,7 +133,7 @@ def build_plan(
         if only is not None and repo not in only:
             continue
         members = sorted(grouped[repo])
-        checkout = checkouts.get(repo.split("/")[-1])
+        checkout = checkouts.get(repo)
         if checkout is None:
             blocked = [PagePlan(*key, "blocked", "no checkout") for key in members]
             plans.append(ProjectPlan(repo, None, None, blocked))

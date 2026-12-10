@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from .db import db_connection
+from .validation import is_source_ref, is_source_repo, validate_source_ref, validate_source_repo
 
 
 def log_page_change(
@@ -22,6 +23,8 @@ def log_page_change(
     page_updated_at: str = "",
 ) -> None:
     """Record one wikijs_create_page/update_page call in page_history."""
+    source_repo = validate_source_repo(source_repo)
+    source_ref = validate_source_ref(source_ref)
     with db_connection() as conn:
         with conn:
             conn.execute(
@@ -66,6 +69,19 @@ def mark_verified(
 
 
 _FINDING_SUMMARY = "doc-check: finding after verification"
+
+
+def _checked(row: Any) -> dict[str, Any]:
+    """A stored row with repo and ref blanked where they break the input rules.
+
+    Older versions stored any text, and these values end up in command lines.
+    """
+    entry = dict(row)
+    if not is_source_repo(entry["source_repo"]):
+        entry["source_repo"] = ""
+    if not is_source_ref(entry["source_ref"]):
+        entry["source_ref"] = ""
+    return entry
 
 
 def flag_finding(
@@ -129,26 +145,24 @@ def get_verified_refs(
 
     with db_connection() as conn:
         rows = conn.execute(query, params).fetchall()
-    return [dict(row) for row in rows]
+    return [entry for row in rows if (entry := _checked(row))["source_repo"] and entry["source_ref"]]
 
 
 def latest_sources() -> dict[tuple[str, str], dict[str, Any]]:
-    """Newest entry naming a source repo, per (page, locale), verified or not.
+    """Newest entry naming a usable source repo, per (page, locale), verified or not.
 
     Findings are left out: their ref is what was checked, not what the page was written at.
     """
     query = """
         SELECT page_path, locale, source_repo, source_ref
         FROM page_history
-        WHERE id IN (
-            SELECT MAX(id) FROM page_history
-            WHERE source_repo != '' AND summary != ?
-            GROUP BY page_path, locale
-        )
+        WHERE source_repo != '' AND summary != ?
+        ORDER BY id
     """
     with db_connection() as conn:
         rows = conn.execute(query, (_FINDING_SUMMARY,)).fetchall()
-    return {(row["page_path"], row["locale"]): dict(row) for row in rows}
+    # Oldest first, so the newest usable entry of a page wins.
+    return {(row["page_path"], row["locale"]): entry for row in rows if (entry := _checked(row))["source_repo"]}
 
 
 def latest_id() -> int:
@@ -187,6 +201,8 @@ def current_sources() -> dict[tuple[str, str], set[str]]:
         rows = conn.execute(query).fetchall()
     found: dict[tuple[str, str], set[str]] = {}
     for row in rows:
+        if not is_source_repo(row["source_repo"]):
+            continue
         found.setdefault((row["page_path"], row["locale"]), set()).add(row["source_repo"])
     return found
 
@@ -208,4 +224,4 @@ def get_page_history(
 
     with db_connection() as conn:
         rows = conn.execute(query, params).fetchall()
-    return [dict(row) for row in rows]
+    return [_checked(row) for row in rows]

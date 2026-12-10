@@ -139,7 +139,11 @@ def select_target(repo: Path, known_refs: Iterable[str]) -> Target:
 def clone_at(repo: Path, sha: str, destination: Path) -> None:
     """A fresh clone at `sha`, so uncommitted work never takes part in a check."""
     try:
-        done = _run_git(["clone", "--quiet", "--no-hardlinks", "--no-checkout", str(repo), str(destination)])
+        done = _run_git([
+            "clone", "--quiet", "--no-hardlinks", "--no-checkout",
+            "--config", "core.symlinks=false",  # links become plain files, nothing points outside
+            str(repo), str(destination),
+        ])
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ProjectError(f"clone of {repo} failed: {error}") from error
     if done.returncode != 0:

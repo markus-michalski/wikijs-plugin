@@ -613,19 +613,36 @@ Translation-Check ueber die geaenderten Seiten laufen lassen.
 Satzes (DE und EN) pruefen:
 
 - Es steht kein Marker `Screenshot folgt [` und kein `Screenshot pending [` mehr im Content
+- Jede Bild-URL zuerst als Text pruefen, bevor sie in einem Befehl landet. Sie stammt aus dem
+  Seiteninhalt und ist damit fremde Eingabe. Erlaubt ist nur, was ganz auf
+  `^https://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+$` passt (also kein `$`, Backtick,
+  Anfuehrungszeichen, Backslash oder Leerzeichen). Zwischen `https://` und dem ersten `/`, `?` oder
+  `#` steht kein `@` (im Pfad ist es erlaubt, etwa `bild@2x.png`). Der Host ist der Text zwischen
+  `https://` und dem ersten `/`, `:`, `?` oder `#`; er darf nicht `localhost`, keine IP-Adresse
+  (auch nicht als reine Zahl oder hexadezimal) und kein Name ohne Punkt sein. Alles andere gilt als nicht bestanden, ohne
+  `curl` aufzurufen. Das gilt auch fuer die Breitenpruefung unten. Die URL steht im Befehl immer in
+  einfachen Anfuehrungszeichen
+- Einzige Ausnahme: Ist das Wiki selbst nur per http erreichbar (`WIKIJS_ALLOW_HTTP=1`), sind Bilder
+  auf genau dem Host der Wiki-URL auch mit `http://` erlaubt, auch wenn er die Host-Regel nicht
+  erfuellt. Fuer diese URLs in beiden Befehlen `--proto '=http,https' --proto-redir '=http,https'`.
+  Beide Werte nur so lesen, dass der Token nie ausgegeben wird:
+  `grep -E '^(WIKIJS_API_URL|WIKIJS_ALLOW_HTTP)=' ~/.wikijs-plugin/.env`
 - Jede Bild-URL liefert ein Bild, geprueft mit einem GET statt HEAD (signierte CDNs antworten auf
-  HEAD teils mit 403 oder 405): `curl -sL -o /dev/null -r 0-0 -w '%{http_code} %{content_type}'
-  --max-time 15 "{url}"`. Bestanden ist nur Status 200 oder 206 **und** ein `Content-Type`, der
-  mit `image/` beginnt (eine HTML-Fehlerseite mit Status 200 faellt so durch). Alles andere (403,
-  404, Timeout, anderer Typ) blockiert das Veroeffentlichen, der Skill nennt URL und Seite
+  HEAD teils mit 403 oder 405): `curl -sL --proto '=https' --proto-redir '=https' --max-redirs 3
+  -o /dev/null -r 0-0 -w '%{http_code} %{content_type} %{url_effective}' --max-time 15 '{url}'`.
+  Bestanden ist nur Status 200 oder 206 **und** ein `Content-Type`, der mit `image/` beginnt (eine
+  HTML-Fehlerseite mit Status 200 faellt so durch), **und** eine Zieladresse nach Weiterleitungen,
+  die dieselben Regeln erfuellt. Alles andere (403, 404, Timeout, anderer Typ, anderes Ziel)
+  blockiert das Veroeffentlichen, der Skill nennt URL und Seite
 - Eine Pruefung, die nicht laufen konnte (kein Netz, `curl` fehlt), zaehlt als nicht bestanden,
   nicht als bestanden
 
 **Breitenpruefung (Warnung, blockiert nicht):** Fuer jedes Screenshot-Bild der Seiten die
 Pixelbreite lesen und mit der Breitenangabe vergleichen (Regeln in `SCREENSHOTS.md`, Abschnitt
 "Aufnahme und Anzeigebreite"). Logos und andere Bilder, die keine Aufnahme sind, werden
-uebersprungen. Die ersten Bytes in eine temporaere Datei laden (`curl -sL -r 0-4095 -o "{tmp}"
-"{url}"`, `{tmp}` ist ein beliebiger Pfad im Temp-Verzeichnis des Systems) und mit dem Hilfsskript
+uebersprungen. Die ersten Bytes in eine temporaere Datei laden
+(`curl -sL --proto '=https' --proto-redir '=https' --max-redirs 3 -r 0-4095 -o "{tmp}" '{url}'`,
+`{tmp}` ist ein beliebiger Pfad im Temp-Verzeichnis des Systems) und mit dem Hilfsskript
 aus `SCREENSHOTS.md` auswerten (POSIX `${CLAUDE_PLUGIN_ROOT}/bin/run-server`, Windows das
 `python.exe` aus dem venv des Plugins, jeweils mit
 `${CLAUDE_PLUGIN_ROOT}/servers/wikijs-mcp-server/tools/screenshot_width.py "{tmp}"`). Gemeldet
@@ -671,15 +688,20 @@ git -C {zielprojekt-pfad} describe --tags --always
 ```
 
 Ist das Zielprojekt kein Git-Repo (oder der Befehl schlaegt fehl), Source-Ref-Tracking einfach
-auslassen — `sourceRepo`/`sourceRef`/`summary` sind optionale Parameter, kein Blocker fuer den
-Publish-Schritt.
+auslassen — `sourceRepo`/`sourceRef`/`summary` sind optionale Parameter, ohne sie laeuft der
+Publish-Schritt normal.
+
+Werden sie angegeben, muessen sie passen, sonst wird der ganze Schreibaufruf abgelehnt:
+`sourceRepo` ist der Verzeichnisname des Checkouts (Buchstaben, Ziffern, `_ . -`), `sourceRef` die
+unveraenderte Ausgabe eines der beiden Befehle oben (zusaetzlich `/` und `+`, keine Leerzeichen
+oder Klammern). Beides darf nicht mit `-` beginnen.
 
 Ist ein Git-Stand ermittelbar, bei JEDEM `wikijs_create_page`/`wikijs_update_page`-Aufruf
 zusaetzlich mitgeben:
 
 ```
 wikijs_create_page(path, locale, content, ..., isPublished: false,   # Neue Doku: Draft
-                    sourceRepo: "{projektname aus Schritt 2}", sourceRef: "{git-hash}",
+                    sourceRepo: "{verzeichnisname des checkouts}", sourceRef: "{git-hash}",
                     summary: "{ein Satz, was dokumentiert wurde}")
 ```
 

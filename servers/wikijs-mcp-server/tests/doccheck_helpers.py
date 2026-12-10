@@ -6,9 +6,18 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from tools import history
+
 _IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false",
              "-c", "tag.gpgsign=false"]
 STAMP = "2026-01-01T00:00:00Z"
+
+
+def verified_once(path: str, locale: str, repo: str, ref: str) -> None:
+    """A page that was verified before and then withdrawn: it is due, and a run may mark it."""
+    page = {"page_path": path, "locale": locale, "source_repo": repo, "source_ref": ref, "page_updated_at": STAMP}
+    history.mark_verified(**page)
+    history.flag_finding(**page)
 
 
 def git(repo: Path, *args: str) -> str:

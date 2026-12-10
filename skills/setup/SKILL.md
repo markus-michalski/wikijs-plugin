@@ -113,16 +113,29 @@ not what they pull in.
 
 ### Step 5: Copy .env Template (if missing)
 
-Use `<PY>` (still the Step 0 interpreter — this step doesn't need the venv):
+Follow the write-then-run pattern (save as `~/.wikijs-plugin/_setup_scratch.py`) and run it
+with `<PY>` (still the Step 0 interpreter — this step doesn't need the venv). It also makes the
+folder and the file readable by your user only, where the file system allows that:
 
-```bash
-<PY> -c "import shutil; from pathlib import Path; env = Path.home() / '.wikijs-plugin' / '.env'; env.parent.mkdir(parents=True, exist_ok=True) or None; (not env.exists()) and shutil.copy2(r'${CLAUDE_PLUGIN_ROOT}/servers/wikijs-mcp-server/.env.example', env)"
+```python
+import contextlib
+import shutil
+from pathlib import Path
+
+env = Path.home() / '.wikijs-plugin' / '.env'
+env.parent.mkdir(parents=True, exist_ok=True)
+if not env.exists():
+    shutil.copy2(r'${CLAUDE_PLUGIN_ROOT}/servers/wikijs-mcp-server/.env.example', env)
+with contextlib.suppress(OSError):
+    env.parent.chmod(0o700)
+    env.chmod(0o600)
 ```
 
 Then tell the user: "Die `.env`-Vorlage wurde nach `~/.wikijs-plugin/.env`
 kopiert. Trage dort deine Wiki.js-Zugangsdaten ein:
 - `WIKIJS_API_URL` — Basis-URL deiner Wiki.js-3-Instanz (z.B. `https://wiki.example.com`,
-  ohne `/graphql`). Die Site-ID wird automatisch aus dem Hostnamen ermittelt;
+  ohne `/graphql`). Die URL muss mit `https://` beginnen; `http://` geht nur fuer
+  `localhost` oder mit `WIKIJS_ALLOW_HTTP=1`. Die Site-ID wird automatisch aus dem Hostnamen ermittelt;
   `WIKIJS_SITE_ID` nur setzen, wenn das scheitert
 - `WIKIJS_API_TOKEN` — Personal Access Token mit dem Scope `pages` (Wiki.js: Profil ->
   API-Token). Er handelt als der User, der ihn erstellt hat; dieser User braucht
@@ -131,6 +144,11 @@ kopiert. Trage dort deine Wiki.js-Zugangsdaten ein:
 
 Zeigt eine bestehende `.env` noch auf eine `/graphql`-URL, stammt sie aus Plugin 1.x
 (Wiki.js 2) und muss auf die Basis-URL umgestellt werden; der Server meldet das beim Start."
+
+Bestand die `.env` schon, pruefe nur die Zeile `WIKIJS_API_URL` (den Token nicht ausgeben).
+Beginnt sie mit `http://` und ist der Host nicht `localhost`, `127.0.0.1` oder `[::1]`, startet der
+MCP-Server nicht. Dem User sagen: auf `https://` umstellen, oder, wenn das Wiki nur per http
+erreichbar ist, `WIKIJS_ALLOW_HTTP=1` in die `.env` eintragen.
 
 ### Step 6: Verify MCP Server
 

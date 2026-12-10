@@ -20,6 +20,8 @@ from .validation import (
     validate_locale_relations,
     validate_page_id,
     validate_path,
+    validate_source_ref,
+    validate_source_repo,
     validate_tags,
     validate_title,
     validate_version_id,
@@ -177,6 +179,8 @@ def create_page(
     summary: str = "",
     locale_relations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    source_repo = validate_source_repo(source_repo)
+    source_ref = validate_source_ref(source_ref)
     path = validate_path(path)
     title = validate_title(title)
     content = validate_content(content)
@@ -417,6 +421,8 @@ def update_page(
     expected_updated_at: str | None = None,
     locale_relations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    source_repo = validate_source_repo(source_repo)
+    source_ref = validate_source_ref(source_ref)
     page_id, path, locale = _validate_target(page_id, path, locale)
     # An empty string means "not given" (an LLM may pass "" for no value).
     expected_updated_at = (expected_updated_at or "").strip() or None

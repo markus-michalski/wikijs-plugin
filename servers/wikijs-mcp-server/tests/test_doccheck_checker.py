@@ -56,17 +56,25 @@ def file_of(name: str) -> str:
 
 
 class World:
-    """A released repository and wiki pages that were written, optionally verified, at its release."""
+    """A released repository and wiki pages that were written, optionally verified, at its release.
 
-    def __init__(self, tmp_path: Path, names=("a", "b"), current=()):
+    The pages in `names` are due for a check: their earlier verification was withdrawn. The
+    ones in `new` were never verified.
+    """
+
+    def __init__(self, tmp_path: Path, names=("a", "b"), current=(), new=()):
         self.root = tmp_path / "projekte"
         self.reports = tmp_path / "reports"
         self.repo = make_repo(self.root, "plugin")
         git(self.repo, "tag", "v1.0.0")
         self.sha = git(self.repo, "rev-parse", "HEAD")
-        self.wiki = FakeWiki({(f"plugin/{n}", "en"): n for n in (*names, *current)})
-        for name in names:
+        self.wiki = FakeWiki({(f"plugin/{n}", "en"): n for n in (*names, *current, *new)})
+        for name in (*names, *new):
             history.log_page_change(page_path=f"plugin/{name}", locale="en", source_repo="plugin", source_ref=self.sha)
+        for name in names:
+            page = {"page_path": f"plugin/{name}", "locale": "en", "source_repo": "plugin", "source_ref": self.sha}
+            history.mark_verified(**page, page_updated_at=STAMP)
+            history.flag_finding(**page, page_updated_at=STAMP)
         for name in current:
             history.mark_verified(
                 page_path=f"plugin/{name}", locale="en", source_repo="plugin", source_ref=self.sha,
@@ -93,6 +101,47 @@ def report(result) -> str:
 @pytest.fixture
 def one_per_batch(monkeypatch):
     monkeypatch.setattr(checker, "PATHS_PER_RUN", 1)
+
+
+# --- the first verification of a page needs a person ------------------------------------
+
+
+def test_a_page_that_was_never_verified_waits_for_confirmation(tmp_path):
+    world = World(tmp_path, names=("a",), new=("n",))
+
+    result = world.check(Reviewer())
+
+    assert verified() == ["a"]
+    assert result.marked == [("plugin/a", "en")]
+    assert result.unconfirmed == {("plugin/n", "en"): STAMP}
+    (line,) = [line for line in report(result).splitlines() if "`plugin/n`" in line]
+    assert "wartet auf Bestätigung" in line
+    assert f"sourceRepo `plugin`, sourceRef `{world.sha}`, pageUpdatedAt `{STAMP}`" in line
+
+
+def test_waiting_for_confirmation_costs_no_further_calls(tmp_path):
+    world = World(tmp_path, names=(), new=("n",))
+    reviewer = Reviewer()
+    world.check(reviewer)
+    calls = len(reviewer.calls)
+
+    result = world.check(reviewer, run="r2")
+
+    assert len(reviewer.calls) == calls
+    assert list(result.unconfirmed) == [("plugin/n", "en")]
+    assert verified() == []
+
+
+def test_a_confirmed_page_is_current(tmp_path):
+    world = World(tmp_path, names=(), new=("n",))
+    result = world.check(Reviewer())
+
+    history.mark_verified(
+        page_path="plugin/n", locale="en", source_repo="plugin", source_ref=world.sha,
+        page_updated_at=result.unconfirmed[("plugin/n", "en")],
+    )
+
+    assert [page.state for page in world.plan().pages] == ["current"]
 
 
 # --- everything that is marked was read ------------------------------------------------

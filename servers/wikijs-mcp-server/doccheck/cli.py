@@ -17,6 +17,8 @@ from typing import Any
 
 from tools.client import WikiJsClient, WikiJsError
 from tools.config import load_credentials, load_site_id
+from tools.private_files import make_private_dir
+from tools.validation import validate_source_repo
 
 from doccheck import checker, claude_run, lock, planner
 
@@ -39,12 +41,21 @@ def make_client() -> WikiJsClient:
     return WikiJsClient(api_url, api_token, site_id=load_site_id())
 
 
+def _project_name(value: str) -> str:
+    try:
+        return validate_source_repo(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="doc-check", description="Check wiki pages against the source code.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (("plan", "list what needs a check"), ("run", "check and record verified pages")):
         command = commands.add_parser(name, help=help_text)
-        command.add_argument("--project", action="append", help="source repository name, repeatable")
+        command.add_argument(
+            "--project", action="append", type=_project_name, help="source repository name, repeatable"
+        )
         command.add_argument(
             "--projects-root", type=Path, help=f"folder with the checkouts (default: ${ROOT_VARIABLE} or ~/projekte)"
         )
@@ -129,6 +140,7 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
     failed = bool(options.project) and any(_blocked(project) for project in plan.projects)
     outcomes: list[str] = []
     unfinished = {project.repo: "nicht begonnen" for project in work}
+    make_private_dir(REPORT_ROOT)
     consecutive = 0
     print(f"{len(work)} project(s) to check, reports in {report_dir}")
     for project in plan.projects:
@@ -146,14 +158,16 @@ def _run(options: argparse.Namespace, client: Any, plan: planner.Plan) -> int:
                 result = checker.check_project(
                     project, client, ask, report_dir, settings=settings, recheck=options.recheck
                 )
-                error = result.error
+                error = checker.one_line(result.error)
             except _ERRORS as failure:
-                result, error = None, str(failure)
+                result, error = None, checker.one_line(failure)
             del unfinished[project.repo]
             if result:
                 confirmed = sum(f.get("status") == "confirmed" for f in result.findings)
+                still_open = len(project.to_check) - len(result.marked) - len(result.unconfirmed)
                 line = (
-                    f"verified: {len(result.marked)} | still open: {len(project.to_check) - len(result.marked)}"
+                    f"verified: {len(result.marked)} | still open: {still_open}"
+                    f" | to confirm: {len(result.unconfirmed)}"
                     f" | findings: {len(result.findings)} ({confirmed} confirmed)"
                 )
                 print(f"    {line} | report: {result.report}", flush=True)

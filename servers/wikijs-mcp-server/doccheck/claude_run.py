@@ -20,7 +20,7 @@ from typing import Any
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _FLAGS = (
     "--model", "--effort", "--output-format", "--json-schema", "--safe-mode", "--restricted",
-    "--strict-mcp-config", "--no-session-persistence", "--permission-mode", "--tools",
+    "--strict-mcp-config", "--no-session-persistence", "--permission-mode", "--tools", "--setting-sources",
 )  # fmt: skip
 _KEPT_CLAUDE_VARIABLES = {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_GIT_BASH_PATH"}
 _DROPPED_PREFIXES = ("ANTHROPIC_", "WIKIJS_")
@@ -61,6 +61,7 @@ def build_command(executable: str, schema: dict[str, Any], settings: Settings) -
         "--restricted",
         "--strict-mcp-config",
         "--no-session-persistence",
+        "--setting-sources", "",
         "--permission-mode", "dontAsk",
         "--tools", "Read,Grep,Glob",
     ]  # fmt: skip

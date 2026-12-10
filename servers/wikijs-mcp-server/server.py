@@ -76,10 +76,12 @@ def wikijs_create_page(
         isPublished: Publish immediately, default True
         tags: Tags for categorization
         sourceRepo: Optional source repo name for page-history tracking (e.g.
-            "wikijs-plugin"). Logged to a local DB only, never written into
-            the page content/description — see wikijs_get_page_history.
+            "wikijs-plugin"). Letters, digits, "_", "." and "-", not starting
+            with "-"; anything else refuses the call. Logged to a local DB only,
+            never written into the page content/description — see
+            wikijs_get_page_history.
         sourceRef: Optional source commit/tag (e.g. `git rev-parse HEAD`).
-            Same DB-only logging as sourceRepo.
+            Same characters, plus "/" and "+". Same DB-only logging as sourceRepo.
         summary: Optional one-line summary of what changed. Logged to the local
             DB and also stored as the reason for change on the Wiki.js version.
         localeRelations: The page's translations, e.g.
@@ -238,8 +240,10 @@ def wikijs_update_page(
         tags: Replace tags (optional)
         sourceRepo: Optional source repo name for page-history tracking, DB-only
             (never written into the page content/description) — see
-            wikijs_get_page_history.
+            wikijs_get_page_history. Letters, digits, "_", "." and "-", not
+            starting with "-"; anything else refuses the call.
         sourceRef: Optional source commit/tag (e.g. `git rev-parse HEAD`), DB-only.
+            Same characters, plus "/" and "+".
         summary: Optional one-line summary of what changed. Logged to the local DB
             and also stored as the reason for change on the Wiki.js version.
         confirmContentShrink: Set True to confirm an intentional large content
@@ -552,8 +556,10 @@ def wikijs_mark_verified(
     Args:
         path: Page path (same as passed to create_page/update_page; a leading "/" is ignored)
         locale: Page locale (de-DE, en, ...)
-        sourceRepo: Source project name (same value as used for create/update)
-        sourceRef: Git commit hash or tag the page was verified against (required)
+        sourceRepo: Source project name (same value as used for create/update):
+            letters, digits, "_", "." and "-", not starting with "-"
+        sourceRef: Git commit hash or tag the page was verified against (required);
+            same characters, plus "/" and "+"
         pageUpdatedAt: The page's Wiki.js updatedAt at the time of the check (required)
         summary: Optional one-line note, e.g. "baseline claim check"
 

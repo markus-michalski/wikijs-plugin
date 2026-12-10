@@ -49,6 +49,10 @@ _PAGE_ID_RE = re.compile(
 _VERSION_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}\Z")
 _EDITOR_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}\Z")
 _PATH_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9\-_/]*[a-zA-Z0-9]\Z|^[a-zA-Z0-9]\Z")
+# Repo names and git refs end up in command lines, so only plain characters, and never a
+# leading "-", which a command would read as an option.
+_SOURCE_REPO_RE = re.compile(r"^(?!\.{1,2}\Z)[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}\Z")
+_SOURCE_REF_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./+-]{0,199}\Z")
 
 
 def validate_locale(locale: str) -> str:
@@ -161,3 +165,32 @@ def validate_description(description: str) -> str:
             "(the Wiki.js description column holds 255)"
         )
     return description
+
+
+def validate_source_repo(value: str) -> str:
+    """A source repository name, stripped. Empty means "not given"."""
+    value = value.strip()
+    if value and not _SOURCE_REPO_RE.match(value):
+        raise ValueError(
+            'sourceRepo must be a repository name: letters, digits, "_", "." and "-", not starting with "-"'
+        )
+    return value
+
+
+def validate_source_ref(value: str) -> str:
+    """A commit, tag or branch name, stripped. Empty means "not given"."""
+    value = value.strip()
+    if value and not _SOURCE_REF_RE.match(value):
+        raise ValueError(
+            'sourceRef must be a commit, tag or branch name: letters, digits, "_", ".", "/", "+" and "-", '
+            'not starting with "-"'
+        )
+    return value
+
+
+def is_source_repo(value: str) -> bool:
+    return bool(_SOURCE_REPO_RE.match(value))
+
+
+def is_source_ref(value: str) -> bool:
+    return bool(_SOURCE_REF_RE.match(value))

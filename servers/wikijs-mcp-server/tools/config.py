@@ -3,8 +3,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
+
+from .private_files import make_private_file
+
+# For local development. Named explicitly: without a path, load_dotenv() also searches
+# every parent directory.
+DEV_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class MissingCredentialsError(RuntimeError):
@@ -15,7 +23,10 @@ def load_credentials() -> tuple[str, str]:
     """Load WIKIJS_API_URL (the wiki's base URL) / WIKIJS_API_TOKEN.
 
     Looks for ~/.wikijs-plugin/.env first (survives plugin updates), falling
-    back to the current working directory's .env for local development.
+    back to the .env in the server directory for local development.
+
+    The URL must use https, because every request carries the token. http is
+    accepted for this machine itself, or with WIKIJS_ALLOW_HTTP=1.
 
     Raises MissingCredentialsError (a plain RuntimeError, never SystemExit)
     so this stays safe to call from inside a tool handler — server._get_client()
@@ -26,9 +37,10 @@ def load_credentials() -> tuple[str, str]:
     """
     env_path = Path.home() / ".wikijs-plugin" / ".env"
     if env_path.is_file():
+        make_private_file(env_path)
         load_dotenv(dotenv_path=env_path)
     else:
-        load_dotenv()
+        load_dotenv(dotenv_path=DEV_ENV_FILE)
 
     api_url = os.environ.get("WIKIJS_API_URL")
     api_token = os.environ.get("WIKIJS_API_TOKEN")
@@ -48,7 +60,22 @@ def load_credentials() -> tuple[str, str]:
             f"token. Config file: {env_path}"
         )
 
+    _require_https(api_url, env_path)
     return api_url, api_token
+
+
+def _require_https(api_url: str, env_path: Path) -> None:
+    parts = urlsplit(api_url)
+    if parts.scheme == "https":
+        return
+    allowed = parts.hostname in _LOCAL_HOSTS or os.environ.get("WIKIJS_ALLOW_HTTP") == "1"
+    if parts.scheme == "http" and allowed:
+        return
+    raise MissingCredentialsError(
+        "WIKIJS_API_URL must start with https://, because every request carries your token. "
+        "For a wiki you can only reach over http, set WIKIJS_ALLOW_HTTP=1. "
+        f"Config file: {env_path}"
+    )
 
 
 def load_site_id() -> str | None:
