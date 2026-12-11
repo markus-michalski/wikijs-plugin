@@ -10,25 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `WIKIJS_ALLOW_HTTP=1` allows a wiki that is only reachable over `http` (see Changed)
-- `wikijs_get_page` gains a `full` parameter (by id or path) for the complete content of a large page, and truncated reads now carry a `truncated` flag and `originalLength` (#40)
-- `wikijs_update_page` gains an optional `expectedUpdatedAt` concurrency guard: pass the `updatedAt` you read and the update is refused if the page changed since, or if the page returns no `updatedAt` to compare (#41)
-- CI audits the runtime dependencies with `pip-audit` in its own non-required job, so a new advisory cannot block unrelated merges (#42)
-- CI also runs on Python 3.13 besides 3.11, and runs `claude plugin validate` (#43)
+- Nothing yet
 
 ### Changed
-- **Breaking: `WIKIJS_API_URL` must use `https`, because every request carries the token.** `http` still works for `localhost`. For another `http` address add `WIKIJS_ALLOW_HTTP=1`; until then the MCP server does not start
-- **`doc-check` no longer verifies a page on its own the first time.** The report lists it as waiting for confirmation, and the `doc-check` skill asks you before marking it
-- Without `~/.wikijs-plugin/.env`, only the `.env` in the server directory is read, no longer one in a parent directory
-- `sourceRepo` accepts letters, digits and `_ . -`; `sourceRef` also `/ +`; neither may start with `-`. Older entries with other characters are ignored: a page with such a ref gets a full check, and a page with only such a repository name has to be published again with a valid `sourceRepo`
-- On Linux and macOS `~/.wikijs-plugin`, its `.env`, history database and reports are readable by your user only
-- The headless `doc-check` call loads no setting files, and its source clone contains links as plain files
-- Report texts quoted from pages and code are kept on one line and shortened
-- `docs-wiki` checks image URLs before calling `curl`, requests them over `https` (except on an `http`-only wiki) and follows at most three redirects
-- For pages over the read limit, `wikijs_update_page` now refuses a shorter rewrite that no longer contains the page's last 200 characters unless `confirmContentShrink` is set (#40)
-- `httpx` and `python-dotenv` now have an upper major bound in `requirements.txt`, so the eager setup upgrade stays within a tested major (#42)
-- The `doc-check` plan no longer runs a full draft search for every chunk of the page listing, which saves a request per 200 pages on a large wiki. Internally the page check was split into smaller steps, the tools share one page lookup, and the plugin's `.mcp.json` no longer overrides `CLAUDE_PLUGIN_ROOT` with a fixed path that nothing read (#47)
-- `/wikijs-plugin:setup` now syncs dependencies with an eager upgrade (`--upgrade --upgrade-strategy eager`), so re-running it refreshes already-installed indirect dependencies; run setup again after updating the plugin (#42)
+- Nothing yet
 
 ### Deprecated
 - Nothing yet
@@ -37,15 +22,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Large pages are no longer cut off when written back: a truncated read is refused on write, the content-shrink guard compares against the page's untruncated length and, for pages over the read limit, also refuses a shorter rewrite that lost the page's ending, and a truncated version flags that it cannot be rolled back through the tools (#40)
-- A short outage of the wiki no longer aborts a long `doc-check` run. Reads are retried on a timeout and on HTTP 429, 502, 503 and 504, a refused connection is retried for every request, and moving or deleting a page is retried only on 429 and 503, where the wiki did not process it. A server-sent `Retry-After` is honoured, otherwise the wait doubles from half a second, never beyond 30 seconds. `doc-check` retries up to three times, the wiki tools in a chat once, so a tool call does not block for minutes. Creating, updating, restoring and rendering a page are never repeated (#44)
-- A page that cannot be read no longer aborts a whole `doc-check` plan or project: it is reported as not readable and the run continues. A rejected login (HTTP 401) or a wiki that does not answer for any page (connection refused or dropped, or still HTTP 429, 502 or 503 after the retries) still stops it, because it concerns every page; a page that answers 403 or 504 or times out while being read only blocks itself. A state entry that is missing data is treated as outdated instead of crashing the run (#44)
-- A non-JSON answer from Wiki.js (for example a proxy login or maintenance page with HTTP 200) now raises an error that names the HTTP status and content type (#44)
-- A page description is now limited to 255 characters, the size of the Wiki.js 3 database column, instead of 500. A longer one is refused with a clear message before the request instead of failing on publish with a database error; the tool descriptions state the same limit (#45)
-- A locale or page path followed by a line break (for example `en` plus a newline) is now rejected instead of accepted (#45)
+- Nothing yet
 
 ### Security
-- CI workflow hardened: least-privilege `permissions: contents: read`, third-party actions pinned to commit SHAs (kept current by Dependabot), and checkout no longer persists the `GITHUB_TOKEN` (#43)
+- Nothing yet
+
+## [2.6.0] - 2026-12-11
+
+### Added
+- protect large pages from truncated writes and detect concurrent edits (#54)
+
+### Changed
+- Epic #50 phase 4: documentation and hygiene (#57)
+- keep dependencies current/audited and harden the CI workflow (#42, #43) (#55)
+- Bump the pip-all group across 1 directory with 5 updates (#51)
+- remove repo-root CLAUDE.md and its references (#53)
+
+### Fixed
+- stricter input, transport and file permission rules (#58)
+- retry transient API errors, correct description limit, honest smoke tests (#56)
 
 ## [2.5.0] - 2026-12-02
 
@@ -166,7 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.0.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.0.0
 [1.1.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.1.0
-[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.6.0...HEAD
 [1.2.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.0
 [1.2.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.1
 [1.2.2]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.2
@@ -182,3 +177,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [2.3.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.3.0
 [2.4.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.4.0
 [2.5.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.5.0
+[2.6.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.0
