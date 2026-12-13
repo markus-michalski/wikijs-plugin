@@ -150,6 +150,13 @@ class TestActiveLocales:
         assert client.active_locales() == []
         assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 1
 
+    def test_explicit_site_id_the_token_may_not_read_is_asked_once(self):
+        recorder = Recorder({f"GET /_api/sites/{SITE_ID}": httpx.Response(403, json={"message": "forbidden"})})
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == []
+        assert client.active_locales() == []
+        assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 1
+
     def test_explicit_site_id_with_a_server_error_is_raised_and_asked_again(self):
         answers = iter([httpx.Response(500, json={"message": "boom"}), httpx.Response(200, json=self.SITE)])
         recorder = Recorder({f"GET /_api/sites/{SITE_ID}": lambda _request: next(answers)})

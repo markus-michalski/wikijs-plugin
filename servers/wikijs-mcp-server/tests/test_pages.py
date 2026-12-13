@@ -337,6 +337,13 @@ class TestLocaleHintOnMiss:
             pages.update_page(client, path="osticket/api-endpoints", locale="de", content="# New")
         client.update_page.assert_not_called()
 
+    def test_probes_are_capped(self):
+        client = make_client(**only_in())
+        client.active_locales.return_value = [f"x{i}" for i in range(50)]
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        assert client.page_exists.call_count == pages._MAX_PROBED_LOCALES
+
     def test_with_a_real_client_against_a_wiki_that_has_only_de_de(self):
         """The case of the issue end to end: HTTP 404 for "de", bootstrap names "de-DE"."""
         import json
@@ -392,6 +399,18 @@ class TestEmptyListingUnderInactiveLocale:
         client = make_client()
         client.list_deleted.return_value = []
         assert "not an active locale" in pages.list_deleted_pages(client, locale="de")["warning"]
+
+    def test_listing_with_entries_under_an_inactive_locale_has_no_warning_and_asks_nothing(self):
+        """The locale may have been switched off after its pages were written."""
+        client = make_client()
+        page = {"id": PID, "path": "a", "title": "A", "locale": "de"}
+        client.list_pages.return_value = {"pages": [page], "total": 1}
+        client.search_pages.return_value = {"results": [page], "suggestions": [], "totalHits": 1}
+        client.list_deleted.return_value = [{"pageId": PID, "versionId": "v", "locale": "de"}]
+        assert "warning" not in pages.list_pages(client, locale="de")
+        assert "warning" not in pages.search_pages(client, query="api", locale="de")
+        assert "warning" not in pages.list_deleted_pages(client, locale="de")
+        client.active_locales.assert_not_called()
 
     def test_empty_listing_under_an_active_locale_has_no_warning(self):
         client = make_client()

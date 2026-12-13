@@ -279,7 +279,7 @@ class WikiJsClient:
 
         With an explicit site ID it is that very site (`/_api/sites/{id}`): the
         hostname may match no site or another one, which is why the ID was set.
-        A 404 is remembered as "no answer", so a wiki that does not tell costs one
+        A 404 or 403 is remembered as "no answer", so a wiki that does not tell costs one
         request per process, not one per miss. Other failures are raised and tried
         again on the next miss.
         """
@@ -290,7 +290,8 @@ class WikiJsClient:
         try:
             data = self._request("GET", f"/sites/{self._site_id}")
         except WikiJsError as exc:
-            if exc.status_code != 404:
+            # 403: the token may not read the site object; that holds for every miss.
+            if exc.status_code not in (403, 404):
                 raise
             data = {}
         self._locales_source = data if isinstance(data, dict) else {}
