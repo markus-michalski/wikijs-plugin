@@ -100,6 +100,8 @@ class WikiJsClient:
         self._base_url = base_url.rstrip("/")
         self._hostname = urlsplit(self._base_url).hostname or ""
         self._site_id = site_id or None
+        # The `site` object of /_api/bootstrap, kept once it names a site.
+        self._site_info: dict[str, Any] | None = None
         self._max_retries = max_retries
         self._backoff_base = backoff_base
         # Injectable so tests neither sleep nor wait on the wall clock.
@@ -253,12 +255,38 @@ class WikiJsClient:
         suffix = f": {message}" if message else ""
         return f"Wiki.js API error (HTTP {response.status_code}){suffix}"
 
+    def _bootstrap_site(self) -> dict[str, Any]:
+        """The `site` of `/_api/bootstrap` for this hostname.
+
+        Kept only once it names a site, so a wiki that was not ready is asked again.
+        """
+        if self._site_info is not None:
+            return self._site_info
+        data = self._request("GET", "/bootstrap", params={"hostname": self._hostname})
+        site = data.get("site") if isinstance(data, dict) else None
+        if not isinstance(site, dict):
+            return {}
+        if site.get("id"):
+            self._site_info = site
+        return site
+
+    def active_locales(self) -> list[str]:
+        """The locales the wiki has switched on (e.g. ["en", "de-DE"]).
+
+        Empty when the wiki does not say. Read from `/_api/bootstrap`, also when
+        the site ID was given explicitly.
+        """
+        locales = self._bootstrap_site().get("locales")
+        active = locales.get("active") if isinstance(locales, dict) else None
+        if not isinstance(active, list):
+            return []
+        return [code for code in active if isinstance(code, str)]
+
     @property
     def site_id(self) -> str:
         """The site this client talks to, resolved once via `/_api/bootstrap`."""
         if self._site_id is None:
-            data = self._request("GET", "/bootstrap", params={"hostname": self._hostname})
-            site = data.get("site") or {}
+            site = self._bootstrap_site()
             if not site.get("id"):
                 raise WikiJsError(
                     f"Wiki.js returned no site for hostname '{self._hostname}'. "

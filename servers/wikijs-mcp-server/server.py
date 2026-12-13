@@ -136,7 +136,7 @@ def wikijs_get_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required when using path)
+        locale: Page locale, default "en"; German is "de-DE" (required when using path)
         full: Return the complete content, never truncated (by id or by path).
             Use it only when you really need the whole large page; the content
             can be very large.
@@ -160,7 +160,7 @@ def wikijs_list_pages(
     pagination.has_more / pagination.next_offset in the response.
 
     Args:
-        locale: Filter by locale (e.g. "en", "de-DE")
+        locale: Filter by locale (e.g. "en"; German is "de-DE")
         limit: Max pages to return, default 50, max 200
         offset: Skip N pages for pagination, default 0
     """
@@ -179,7 +179,7 @@ def wikijs_search_pages(query: str, locale: str | None = None) -> dict[str, Any]
 
     Args:
         query: Search query (min 2, max 200 chars)
-        locale: Filter results by locale (optional)
+        locale: Filter results by locale (optional; German is "de-DE")
     """
     return pages.search_pages(_get_client(), query=query, locale=locale)
 
@@ -232,7 +232,7 @@ def wikijs_update_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
         content: New page content — REPLACES the entire page, optional
         title: New title, max 200 chars (optional)
         description: New description, max 255 chars (optional)
@@ -298,7 +298,7 @@ def wikijs_delete_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.delete_page(_get_client(), page_id=id, path=path, locale=locale)
 
@@ -331,8 +331,8 @@ def wikijs_move_page(
         destinationPath: New path for the page (e.g. "new-category/page-name")
         id: Page ID, a UUID, to move (use this OR path)
         path: Current page path (use this OR id)
-        locale: Current page locale, default "en"
-        destinationLocale: Target locale, default "en"
+        locale: Current page locale, default "en"; German is "de-DE"
+        destinationLocale: Target locale, default "en"; German is "de-DE"
         updateLinks: Also rewrite internal links that pointed to the old path
             in other pages, default False
     """
@@ -367,7 +367,7 @@ def wikijs_list_page_versions(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
         limit: Max versions to return, default 20, max 200
     """
     return pages.list_page_versions(_get_client(), page_id=id, path=path, locale=locale, limit=limit)
@@ -396,7 +396,7 @@ def wikijs_get_page_version(
         versionId: Version ID from wikijs_list_page_versions
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.get_page_version(_get_client(), version_id=versionId, page_id=id, path=path, locale=locale)
 
@@ -439,7 +439,7 @@ def wikijs_restore_page(
         pageId: ID of the deleted page
         versionId: Version ID from the recycle bin entry
         path: Restore under this path instead (optional)
-        locale: Restore into this locale instead (optional)
+        locale: Restore into this locale instead (optional; German is "de-DE")
         title: Restore with this title instead (optional)
     """
     return pages.restore_page(
@@ -467,7 +467,7 @@ def wikijs_render_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.render_page(_get_client(), page_id=id, path=path, locale=locale)
 
@@ -513,7 +513,7 @@ def wikijs_get_page_history(
 
     Args:
         path: Page path (same as passed to create_page/update_page)
-        locale: Filter by locale (optional; omit to see all locales for this path)
+        locale: Filter by locale (optional; German is "de-DE"; omit to see all locales for this path)
         limit: Max entries to return, newest first, default 20, max 200
 
     Returns:
@@ -555,7 +555,7 @@ def wikijs_mark_verified(
 
     Args:
         path: Page path (same as passed to create_page/update_page; a leading "/" is ignored)
-        locale: Page locale (de-DE, en, ...)
+        locale: Page locale, e.g. "en"; German is "de-DE"
         sourceRepo: Source project name (same value as used for create/update):
             letters, digits, "_", "." and "-", not starting with "-"
         sourceRef: Git commit hash or tag the page was verified against (required);
@@ -597,7 +597,7 @@ def wikijs_get_verified_refs(
 
     Args:
         path: Page path (optional; omit to list all verified pages; a leading "/" is ignored)
-        locale: Filter by locale (optional)
+        locale: Filter by locale (optional; German is "de-DE")
 
     Returns:
         {"entries": [{"page_path", "locale", "source_repo", "source_ref", "page_updated_at",

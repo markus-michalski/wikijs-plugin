@@ -68,6 +68,34 @@ def test_all_tools_registered():
     assert not missing, f"Missing registered tools: {sorted(missing)}"
 
 
+def test_every_locale_parameter_names_the_german_locale():
+    """#59: the German locale is "de-DE". Every tool that takes a locale says so,
+    and none offers a bare "de", which no page in the wiki carries."""
+    from server import mcp
+
+    async def _list():
+        return await mcp.list_tools()
+
+    checked = []
+    for tool in asyncio.run(_list()):
+        params = set((tool.input_schema or {}).get("properties", {}))
+        if not params & {"locale", "destinationLocale"}:
+            continue
+        checked.append(tool.name)
+        description = tool.description or ""
+        assert '"de-DE"' in description, f"{tool.name} does not name the German locale"
+        assert '"de"' not in description, f'{tool.name} still offers a bare "de"'
+    assert "wikijs_get_page" in checked
+
+
+def test_validate_locale_docstring_names_the_german_locale():
+    from tools.validation import validate_locale
+
+    doc = validate_locale.__doc__ or ""
+    assert '"de-DE"' in doc
+    assert '"de"' not in doc
+
+
 def test_tool_error_is_wrapped_not_raised(monkeypatch):
     """A ValueError raised inside a tool handler (e.g. missing id/path) must
     come back as an MCP error result, not propagate as a Python exception —

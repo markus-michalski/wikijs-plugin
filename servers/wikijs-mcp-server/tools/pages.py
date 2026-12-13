@@ -50,11 +50,45 @@ def _validate_target(
     return page_id, path, locale
 
 
+def _page_not_found(client: WikiJsClient, path: str, locale: str) -> ValueError:
+    """The error for a page that is missing at path + locale.
+
+    Wiki.js answers a locale it does not have ("de" in a wiki whose German
+    locale is "de-DE") exactly like a missing page. In that case the message
+    names the wiki's active locales and those in which this path does exist,
+    so the caller can tell the two apart (#59). Only a locale outside the
+    active set costs the extra lookups; they are best effort and never turn
+    the miss into a different error.
+    """
+    message = f"Page not found at path: {path}"
+    try:
+        active = client.active_locales()
+    except WikiJsError:
+        return ValueError(message)
+    if not active or locale in active:
+        return ValueError(message)
+
+    quoted = ", ".join(f'"{code}"' for code in active)
+    message += f' (locale "{locale}"). "{locale}" is not an active locale of this wiki (active: {quoted})'
+    existing = []
+    for code in active:
+        try:
+            if client.get_page_by_path(path, code):
+                existing.append(code)
+        except WikiJsError:
+            continue
+    if existing:
+        found = ", ".join(f'"{code}"' for code in existing)
+        target = "that locale" if len(existing) == 1 else "one of these locales"
+        message += f". The page exists in: {found}; call again with {target}"
+    return ValueError(message + ".")
+
+
 def _id_for_path(client: WikiJsClient, path: str, locale: str) -> str:
     """The ID of the page at an already validated path + locale."""
     page = client.get_page_by_path(path, locale)
     if not page:
-        raise ValueError(f"Page not found at path: {path}")
+        raise _page_not_found(client, path, locale)
     return page["id"]
 
 
@@ -233,8 +267,9 @@ def get_page(
             else client.get_page_by_path(path, locale)  # type: ignore[arg-type]
         )
     if not page:
-        suffix = f" at path: {path}" if path else f" with ID: {page_id}"
-        raise ValueError(f"Page not found{suffix}")
+        if path is not None and page_id is None:
+            raise _page_not_found(client, path, locale)
+        raise ValueError(f"Page not found with ID: {page_id}")
 
     return {
         "id": page["id"],
@@ -455,7 +490,7 @@ def update_page(
             else client.get_page_by_path(path, locale)
         )
         if not current_page:
-            raise ValueError(f"Page not found at path: {path}")
+            raise _page_not_found(client, path, locale)
         resolved_id = current_page["id"]
 
     if resolved_id is None:

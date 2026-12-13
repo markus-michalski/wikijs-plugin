@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 from tools import history, pages
-from tools.client import WikiJsClient
+from tools.client import WikiJsClient, WikiJsError
 from tools.validation import CHARACTER_LIMIT, TRUNCATION_MARKER
 
 PID = "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"
@@ -42,6 +42,7 @@ def make_client(**overrides) -> MagicMock:
         "tags": ["existing-tag"],
     }
     client.update_page.return_value = {"ok": True, "message": "Page updated successfully"}
+    client.active_locales.return_value = ["en", "de-DE"]
     for key, value in overrides.items():
         setattr(client, key, value)
     return client
@@ -242,6 +243,87 @@ class TestGetPage:
         client = make_client(get_page_by_id=MagicMock(return_value=None))
         with pytest.raises(ValueError, match="not found"):
             pages.get_page(client, page_id=PID)
+
+
+def only_in(*locales: str) -> MagicMock:
+    """get_page_by_path that finds the page only under the given locales."""
+    page = {"id": PID, "path": "osticket/api-endpoints", "title": "API", "content": "x"}
+
+    def _lookup(path, locale, **_kwargs):
+        return {**page, "locale": locale} if locale in locales else None
+
+    return MagicMock(side_effect=_lookup)
+
+
+class TestLocaleHintOnMiss:
+    """#59: a miss under a locale the wiki does not have ("de" next to "de-DE")
+    must not read like a missing page."""
+
+    def test_get_page_with_inactive_locale_points_to_the_existing_locale(self):
+        client = make_client(get_page_by_path=only_in("de-DE", "en"))
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert 'locale "de"' in message
+        assert "not an active locale" in message
+        assert '"de-DE"' in message
+        assert "exists" in message
+
+    def test_miss_under_an_active_locale_stays_a_plain_miss(self):
+        client = make_client(get_page_by_path=only_in("en"))
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de-DE")
+        message = str(exc.value)
+        assert "Page not found at path: osticket/api-endpoints" in message
+        assert "not an active locale" not in message
+        client.get_page_by_path.assert_called_once()
+
+    def test_failing_locale_lookup_keeps_the_plain_miss(self):
+        client = make_client(get_page_by_path=only_in("de-DE"))
+        client.active_locales.side_effect = WikiJsError("bootstrap down")
+        with pytest.raises(ValueError, match="Page not found at path: osticket/api-endpoints"):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+
+    def test_wiki_without_locale_list_keeps_the_plain_miss(self):
+        client = make_client(get_page_by_path=only_in("de-DE"))
+        client.active_locales.return_value = []
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        assert "not an active locale" not in str(exc.value)
+
+    def test_failing_probe_still_names_the_active_locales(self):
+        def _lookup(path, locale, **_kwargs):
+            if locale == "de":
+                return None
+            raise WikiJsError("timeout")
+
+        client = make_client(get_page_by_path=MagicMock(side_effect=_lookup))
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert "not an active locale" in message
+        assert '"de-DE"' in message
+        assert "exists" not in message
+
+    def test_page_in_no_active_locale_says_so(self):
+        client = make_client(get_page_by_path=only_in())
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert "not an active locale" in message
+        assert "exists in" not in message
+
+    def test_lookup_by_path_in_other_tools_gives_the_hint(self):
+        client = make_client(get_page_by_path=only_in("de-DE"))
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.delete_page(client, path="osticket/api-endpoints", locale="de")
+        client.delete_page.assert_not_called()
+
+    def test_update_by_path_gives_the_hint(self):
+        client = make_client(get_page_by_path=only_in("de-DE"))
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.update_page(client, path="osticket/api-endpoints", locale="de", content="# New")
+        client.update_page.assert_not_called()
 
 
 class TestListPages:

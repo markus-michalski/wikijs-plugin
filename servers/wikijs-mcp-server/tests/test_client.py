@@ -105,6 +105,44 @@ class TestSiteResolution:
             client.search_pages("hello")
 
 
+class TestActiveLocales:
+    """#59: the wiki's active locales, so a miss under "de" can point to "de-DE"."""
+
+    BOOTSTRAP = {"site": {"id": SITE_ID, "locales": {"primary": "en", "active": ["en", "de-DE"]}}}
+
+    def test_reads_active_locales_from_bootstrap(self):
+        client, _ = make_client({"GET /_api/bootstrap": self.BOOTSTRAP})
+        assert client.active_locales() == ["en", "de-DE"]
+
+    def test_shares_one_bootstrap_call_with_the_site_id(self):
+        client, rec = make_client(
+            {
+                "GET /_api/bootstrap": self.BOOTSTRAP,
+                f"GET /_api/sites/{SITE_ID}/pages/search": {"results": [], "totalHits": 0},
+            }
+        )
+        client.search_pages("hello")
+        client.active_locales()
+        client.active_locales()
+        assert len(rec.calls("GET /_api/bootstrap")) == 1
+
+    def test_explicit_site_id_still_reads_the_locales(self):
+        recorder = Recorder({"GET /_api/bootstrap": self.BOOTSTRAP})
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == ["en", "de-DE"]
+        assert client.site_id == SITE_ID
+
+    def test_bootstrap_without_locales_gives_an_empty_list(self):
+        client, _ = make_client({"GET /_api/bootstrap": {"site": {"id": SITE_ID}}})
+        assert client.active_locales() == []
+
+    def test_malformed_locales_are_ignored(self):
+        client, _ = make_client(
+            {"GET /_api/bootstrap": {"site": {"id": SITE_ID, "locales": {"active": ["en", 7, None]}}}}
+        )
+        assert client.active_locales() == ["en"]
+
+
 class TestRequest:
     def test_malformed_page_id_is_wrapped_not_leaked(self):
         client, _ = make_client()
