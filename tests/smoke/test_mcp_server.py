@@ -19,12 +19,13 @@ SERVER_PY = SERVER_DIR / "server.py"
 
 
 def _mcp_tool_functions() -> set[str]:
-    """Names of every function decorated with @mcp.tool(...) or @_tool(...) in server.py.
+    """Names of every function decorated with @_tool(...) in server.py.
 
     This is the single source of truth for the expected tool set. It is parsed
     statically, so it needs no credentials and no import. `_tool` registers
-    through mcp.tool() (passing anticipated errors on as ToolError); neither is
-    given a name= argument, so each tool registers under its function name.
+    through mcp.tool() and passes anticipated errors on as ToolError; a tool is
+    never registered with a bare @mcp.tool (see the next test). No tool is given
+    a name= argument, so each registers under its function name.
     """
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
     names: set[str] = set()
@@ -33,14 +34,7 @@ def _mcp_tool_functions() -> set[str]:
             continue
         for decorator in node.decorator_list:
             target = decorator.func if isinstance(decorator, ast.Call) else decorator
-            is_mcp_tool = (
-                isinstance(target, ast.Attribute)
-                and target.attr == "tool"
-                and isinstance(target.value, ast.Name)
-                and target.value.id == "mcp"
-            )
-            is_wrapped_tool = isinstance(target, ast.Name) and target.id == "_tool"
-            if is_mcp_tool or is_wrapped_tool:
+            if isinstance(target, ast.Name) and target.id == "_tool":
                 names.add(node.name)
     return names
 
@@ -77,8 +71,23 @@ def test_at_least_one_tool_is_defined():
     assert _mcp_tool_functions(), "no @mcp.tool() functions found in server.py"
 
 
+def test_no_tool_is_registered_with_a_bare_mcp_tool_decorator():
+    """A bare @mcp.tool shows the caller only "Error executing tool <name>" for every
+    ValueError and WikiJsError the handler raises. Tools register through @_tool."""
+    tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
+    bare = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            target = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if isinstance(target, ast.Attribute) and target.attr == "tool":
+                bare.append(node.name)
+    assert not bare, f"use @_tool(...) instead of @mcp.tool(...): {bare}"
+
+
 def test_registered_tools_match_the_defined_tools(monkeypatch):
-    """The runtime-registered tool set equals the @mcp.tool() functions in
+    """The runtime-registered tool set equals the @_tool() functions in
     server.py — complete and derived from one source, not a hand-maintained list.
 
     Doubles as a regression guard against an import that would only fail at

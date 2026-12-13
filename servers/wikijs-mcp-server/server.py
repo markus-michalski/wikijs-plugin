@@ -8,6 +8,7 @@ validation in `tools/validation.py`.
 from __future__ import annotations
 
 import functools
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -20,8 +21,16 @@ from tools.config import MissingCredentialsError, load_credentials, load_site_id
 
 mcp = MCPServer("wikijs-mcp")
 
-# Failures the handlers raise on purpose, with a message written for the caller.
-_ANTICIPATED_ERRORS = (ValueError, WikiJsError, MissingCredentialsError)
+
+def _is_anticipated(exc: Exception) -> bool:
+    """Whether the handlers raised `exc` on purpose, with a message written for the caller.
+
+    That is a plain ValueError (validation, not found, refused update), a WikiJsError
+    and a MissingCredentialsError. Subclasses of ValueError are not: a JSONDecodeError,
+    a UnicodeDecodeError or a pydantic ValidationError out of a library is a bug, and
+    its text is not meant for the caller.
+    """
+    return type(exc) is ValueError or isinstance(exc, (WikiJsError, MissingCredentialsError))
 
 
 def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -31,21 +40,31 @@ def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     only "Error executing tool <name>". The handlers raise ValueError, WikiJsError
     and MissingCredentialsError with actionable messages ("Page not found ... the
     page exists in ...", the shrink guard, missing credentials), so those are
-    passed on as ToolError. Anything else stays a crash and is not shown.
+    passed on as ToolError (see `_is_anticipated`). Anything else stays a crash: the
+    SDK logs it with its traceback and shows the caller no details.
+
+    Tools are plain functions: an `async def` would hand back an unawaited coroutine
+    here and its exceptions would never be caught.
     """
 
     def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        if inspect.iscoroutinefunction(fn):
+            raise TypeError(f"{fn.__name__}: _tool wraps synchronous tools only")
+
         @functools.wraps(fn)
         def call(*args: Any, **kwargs: Any) -> Any:
             try:
                 return fn(*args, **kwargs)
-            except _ANTICIPATED_ERRORS as exc:
-                raise ToolError(str(exc)) from exc
+            except Exception as exc:
+                if _is_anticipated(exc):
+                    raise ToolError(str(exc)) from exc
+                raise
 
         mcp.tool(**options)(call)
         return call
 
     return register
+
 
 _client: WikiJsClient | None = None
 

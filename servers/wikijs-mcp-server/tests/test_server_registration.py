@@ -172,6 +172,71 @@ def test_unexpected_error_text_stays_hidden(monkeypatch):
     assert "internal detail" not in text
 
 
+def test_value_error_subclasses_from_libraries_stay_hidden(monkeypatch):
+    """A JSONDecodeError or UnicodeDecodeError is a ValueError, but a bug, not a message for the caller."""
+    import json
+
+    try:
+        json.loads("{broken")
+    except json.JSONDecodeError as exc:
+        error = exc
+    assert "Expecting property name" not in _call_get_page_with(monkeypatch, error)
+    assert "codec" not in _call_get_page_with(monkeypatch, UnicodeDecodeError("utf-8", b"\xff", 0, 1, "codec"))
+
+
+def test_missing_credentials_text_reaches_the_mcp_caller(monkeypatch):
+    """Without credentials the caller must see the setup hint, not a generic error."""
+    import server
+    from mcp.client import Client
+    from tools.config import MissingCredentialsError
+
+    def _no_client():
+        raise MissingCredentialsError("Missing required environment variables WIKIJS_API_URL / WIKIJS_API_TOKEN.")
+
+    monkeypatch.setattr(server, "_get_client", _no_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("wikijs_list_tags", {})
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    assert "WIKIJS_API_TOKEN" in " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_validation_error_text_reaches_the_mcp_caller():
+    from mcp.client import Client
+    from server import mcp
+
+    async def _call():
+        async with Client(mcp) as client:
+            return await client.call_tool("wikijs_get_page", {})
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    assert '"id" or "path"' in " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_every_registered_tool_goes_through_the_error_wrapper():
+    """A tool registered with a bare @mcp.tool would hide its error texts again."""
+    from server import mcp
+
+    tools = mcp._tool_manager.list_tools()
+    assert tools
+    unwrapped = [t.name for t in tools if not hasattr(t.fn, "__wrapped__")]
+    assert not unwrapped, f"registered without _tool(): {unwrapped}"
+
+
+def test_tool_wrapper_refuses_async_tools():
+    import pytest
+    import server
+
+    async def _async_tool() -> None: ...
+
+    with pytest.raises(TypeError, match="synchronous"):
+        server._tool()(_async_tool)
+
+
 def test_tool_success_returns_structured_content(monkeypatch):
     from unittest.mock import MagicMock
 

@@ -50,6 +50,49 @@ def _validate_target(
     return page_id, path, locale
 
 
+# A wiki has a handful of locales; the cap keeps a misbehaving answer from fanning out.
+_MAX_PROBED_LOCALES = 10
+
+
+def _active_locales_or_none(client: WikiJsClient) -> list[str]:
+    """The wiki's active locales; empty when it does not say or cannot be asked.
+
+    Best effort: a failed lookup must never turn a miss or an empty list into a
+    different error.
+    """
+    try:
+        return client.active_locales()
+    except WikiJsError:
+        return []
+
+
+def _inactive_locale_warning(client: WikiJsClient, locale: str | None) -> str | None:
+    """A sentence naming the active locales when `locale` is not one of them, else None."""
+    if not locale:
+        return None
+    active = _active_locales_or_none(client)
+    if not active or locale in active:
+        return None
+    quoted = ", ".join(f'"{code}"' for code in active)
+    return f'"{locale}" is not an active locale of this wiki (active: {quoted})'
+
+
+def _warn_if_empty_under_inactive_locale(
+    client: WikiJsClient, result: dict[str, Any], locale: str | None, *, empty: bool
+) -> dict[str, Any]:
+    """Add a `warning` to an empty listing for a locale the wiki does not have.
+
+    An inactive locale has no pages, so such a listing is always empty and would
+    read like "nothing there" (#59). A listing with entries is left alone, and so
+    costs no extra request.
+    """
+    if empty:
+        warning = _inactive_locale_warning(client, locale)
+        if warning:
+            result["warning"] = f"{warning}. The empty result does not mean the wiki has no such pages."
+    return result
+
+
 def _page_not_found(client: WikiJsClient, path: str, locale: str) -> ValueError:
     """The error for a page that is missing at path + locale.
 
@@ -57,23 +100,19 @@ def _page_not_found(client: WikiJsClient, path: str, locale: str) -> ValueError:
     locale is "de-DE") exactly like a missing page. In that case the message
     names the wiki's active locales and those in which this path does exist,
     so the caller can tell the two apart (#59). Only a locale outside the
-    active set costs the extra lookups; they are best effort and never turn
-    the miss into a different error.
+    active set costs the extra lookups; they are best effort (and fetch no
+    content) and never turn the miss into a different error.
     """
     message = f"Page not found at path: {path}"
-    try:
-        active = client.active_locales()
-    except WikiJsError:
-        return ValueError(message)
-    if not active or locale in active:
+    warning = _inactive_locale_warning(client, locale)
+    if warning is None:
         return ValueError(message)
 
-    quoted = ", ".join(f'"{code}"' for code in active)
-    message += f' (locale "{locale}"). "{locale}" is not an active locale of this wiki (active: {quoted})'
+    message += f' (locale "{locale}"). {warning}'
     existing = []
-    for code in active:
+    for code in _active_locales_or_none(client)[:_MAX_PROBED_LOCALES]:
         try:
-            if client.get_page_by_path(path, code):
+            if client.page_exists(path, code):
                 existing.append(code)
         except WikiJsError:
             continue
@@ -329,7 +368,9 @@ def list_pages(
     if has_more:
         pagination["next_offset"] = offset + len(page_list)
 
-    return {"pages": page_list, "pagination": pagination}
+    return _warn_if_empty_under_inactive_locale(
+        client, {"pages": page_list, "pagination": pagination}, locale, empty=not page_list
+    )
 
 
 def search_pages(client: WikiJsClient, *, query: str, locale: str | None = None) -> dict[str, Any]:
@@ -339,7 +380,7 @@ def search_pages(client: WikiJsClient, *, query: str, locale: str | None = None)
         locale = validate_locale(locale)
 
     results = client.search_pages(query, locale)
-    return {
+    found = {
         "totalHits": results["totalHits"],
         "suggestions": results.get("suggestions", []),
         "results": [
@@ -353,6 +394,7 @@ def search_pages(client: WikiJsClient, *, query: str, locale: str | None = None)
             for r in results["results"]
         ],
     }
+    return _warn_if_empty_under_inactive_locale(client, found, locale, empty=not found["results"])
 
 
 def _guard_against_content_shrink(*, new_content: str, old_content: str, confirmed: bool) -> None:
@@ -738,7 +780,7 @@ def list_deleted_pages(client: WikiJsClient, *, locale: str = "en") -> dict[str,
     """Pages in the recycle bin for one locale."""
     locale = validate_locale(locale)
     deleted = client.list_deleted(locale)
-    return {
+    listing: dict[str, Any] = {
         "pages": [
             {
                 "pageId": d["pageId"],
@@ -752,6 +794,7 @@ def list_deleted_pages(client: WikiJsClient, *, locale: str = "en") -> dict[str,
             for d in deleted
         ]
     }
+    return _warn_if_empty_under_inactive_locale(client, listing, locale, empty=not deleted)
 
 
 def restore_page(

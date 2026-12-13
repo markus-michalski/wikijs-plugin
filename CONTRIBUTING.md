@@ -48,7 +48,7 @@ wikijs-plugin/
 ├── requirements-dev.txt         # + pytest/ruff/mypy
 ├── servers/wikijs-mcp-server/   # Python MCP server (Wiki.js 3 REST client)
 │   ├── run.py                   # stdio entry point
-│   ├── server.py                # @mcp.tool() registrations
+│   ├── server.py                # @_tool() registrations
 │   ├── doc_check.py             # bin/doc-check entry point
 │   ├── doccheck/                # unattended source-check pipeline (planner, checker, state, lock, projects)
 │   └── tools/                   # client.py, pages.py, validation.py, config.py, db.py, history.py, screenshot_width.py
@@ -64,7 +64,7 @@ wikijs-plugin/
 
 1. Add the REST call to `tools/client.py`'s `WikiJsClient` (routes live under `/_api/sites/:siteId/...`)
 2. Add the business logic (validation, id/path resolution) to `tools/pages.py`
-3. Register the tool in `server.py` with `@mcp.tool(annotations=ToolAnnotations(...))`
+3. Register the tool in `server.py` with `@_tool(annotations=ToolAnnotations(...))`, never with a bare `@mcp.tool`: `_tool` passes anticipated errors (`ValueError`, `WikiJsError`, `MissingCredentialsError`) on as `ToolError`, so the caller sees their text instead of "Error executing tool" (a smoke test enforces it)
 4. All tools must use the `wikijs_` prefix — keeps parity with the original
    TypeScript server's documented tool names
 5. Write tests first (TDD) in `servers/wikijs-mcp-server/tests/`

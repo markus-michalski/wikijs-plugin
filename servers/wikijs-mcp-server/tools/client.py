@@ -100,8 +100,12 @@ class WikiJsClient:
         self._base_url = base_url.rstrip("/")
         self._hostname = urlsplit(self._base_url).hostname or ""
         self._site_id = site_id or None
+        # An ID the caller set (WIKIJS_SITE_ID) rather than one found via the hostname.
+        self._site_id_is_explicit = bool(site_id)
         # The `site` object of /_api/bootstrap, kept once it names a site.
         self._site_info: dict[str, Any] | None = None
+        # The site object read for the locales when the site ID was given explicitly.
+        self._locales_source: dict[str, Any] | None = None
         self._max_retries = max_retries
         self._backoff_base = backoff_base
         # Injectable so tests neither sleep nor wait on the wall clock.
@@ -270,13 +274,35 @@ class WikiJsClient:
             self._site_info = site
         return site
 
+    def _locale_source(self) -> dict[str, Any]:
+        """The site object that carries the locales.
+
+        With an explicit site ID it is that very site (`/_api/sites/{id}`): the
+        hostname may match no site or another one, which is why the ID was set.
+        A 404 is remembered as "no answer", so a wiki that does not tell costs one
+        request per process, not one per miss. Other failures are raised and tried
+        again on the next miss.
+        """
+        if self._locales_source is not None:
+            return self._locales_source
+        if not self._site_id_is_explicit:
+            return self._bootstrap_site()
+        try:
+            data = self._request("GET", f"/sites/{self._site_id}")
+        except WikiJsError as exc:
+            if exc.status_code != 404:
+                raise
+            data = {}
+        self._locales_source = data if isinstance(data, dict) else {}
+        return self._locales_source
+
     def active_locales(self) -> list[str]:
         """The locales the wiki has switched on (e.g. ["en", "de-DE"]).
 
-        Empty when the wiki does not say. Read from `/_api/bootstrap`, also when
-        the site ID was given explicitly.
+        Empty when the wiki does not say. Read once per client, from the site with
+        the explicit ID if one was given, otherwise from `/_api/bootstrap`.
         """
-        locales = self._bootstrap_site().get("locales")
+        locales = self._locale_source().get("locales")
         active = locales.get("active") if isinstance(locales, dict) else None
         if not isinstance(active, list):
             return []
@@ -367,6 +393,15 @@ class WikiJsClient:
             params={"path": path, "locale": locale, "withContent": "true"},
         )
         return self._page_from_response(response, full=full)
+
+    def page_exists(self, path: str, locale: str) -> bool:
+        """Whether a page exists at path + locale, without downloading its content."""
+        response = self._send(
+            "GET",
+            self._pages_path(f"/{path_hash(path)}"),
+            params={"path": path, "locale": locale, "withContent": "false"},
+        )
+        return response.status_code != 404
 
     def search_pages(self, search_query: str, locale: str | None = None) -> dict[str, Any]:
         params: dict[str, Any] = {"query": search_query, "limit": _SEARCH_CHUNK}
