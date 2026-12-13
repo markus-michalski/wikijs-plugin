@@ -138,7 +138,9 @@ def wikijs_create_page(
             [{"locale": "en", "path": "mcp/wikijs-plugin"}]. Links this page to the
             counterpart in another locale so Wiki.js offers the language switcher;
             the link is symmetric (the other page shows this one too). The list is
-            the WHOLE set of counterparts. The counterpart must exist already.
+            the WHOLE set of counterparts. The counterpart must exist already, and
+            each locale must be an active locale of the wiki, otherwise nothing
+            is created.
 
     Returns:
         Created page info with ID, path, and title.
@@ -308,6 +310,8 @@ def wikijs_update_page(
         localeRelations: Replace the page's translation set, e.g.
             [{"locale": "en", "path": "mcp/wikijs-plugin"}] (the WHOLE set; an empty
             list unlinks the page). Optional, a links-only update needs no content.
+            Each locale must be an active locale of the wiki, otherwise nothing
+            is written.
     """
     return pages.update_page(
         _get_client(),

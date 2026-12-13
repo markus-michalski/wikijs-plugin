@@ -107,7 +107,7 @@ class WikiJsClient:
         self._site_info: dict[str, Any] | None = None
         # The site object read for the locales when the site ID was given explicitly.
         self._locales_source: dict[str, Any] | None = None
-        self._locales_failure: tuple[float, WikiJsError] | None = None
+        self._locales_failure: tuple[float, str, int | None] | None = None
         self._max_retries = max_retries
         self._backoff_base = backoff_base
         # Injectable so tests neither sleep nor wait on the wall clock.
@@ -309,26 +309,30 @@ class WikiJsClient:
         self._locales_source = None
         self._locales_failure = None
 
-    def active_locales(self) -> list[str]:
+    def active_locales(self, *, remembered_failure_ok: bool = False) -> list[str]:
         """The locales the wiki has switched on (e.g. ["en", "de-DE"]).
 
         Empty when the wiki does not say. Read once per client, from the site with
         the explicit ID if one was given, otherwise from `/_api/bootstrap`.
-        A failure that says the wiki is down or unreachable is remembered for
-        `_LOCALES_RETRY_AFTER` seconds: callers that only want a hint (or a check
-        that must not block) then do not wait for the timeout again and again.
+        A failed read is remembered for `_LOCALES_RETRY_AFTER` seconds. It is
+        only used when the caller passes `remembered_failure_ok=True`: a caller
+        that is local anyway (marking a page as verified) then does not wait for
+        a timeout once per page while the wiki is down. Every other caller asks
+        again, so a wiki that is back is not ignored.
         """
         if self._locales_failure is not None:
-            failed_at, error = self._locales_failure
-            if time.monotonic() - failed_at < _LOCALES_RETRY_AFTER:
-                raise error
-            self._locales_failure = None
+            failed_at, message, status_code = self._locales_failure
+            if time.monotonic() - failed_at >= _LOCALES_RETRY_AFTER:
+                self._locales_failure = None
+            elif remembered_failure_ok:
+                # A new error each time: re-raising one object chains tracebacks and contexts.
+                raise WikiJsError(message, status_code=status_code, systemic=True)
         try:
             source = self._locale_source()
         except WikiJsError as exc:
-            if exc.systemic:
-                self._locales_failure = (time.monotonic(), exc)
+            self._locales_failure = (time.monotonic(), str(exc), exc.status_code)
             raise
+        self._locales_failure = None
         locales = source.get("locales")
         active = locales.get("active") if isinstance(locales, dict) else None
         if not isinstance(active, list):

@@ -1356,6 +1356,55 @@ class TestWriteToolsRequireActiveLocale:
         self._create(client, "de-DE")
         client.refresh_locales.assert_not_called()
 
+    def test_a_refusal_stands_when_the_confirming_read_fails(self):
+        """Only a list that was read again may overturn the first verdict."""
+        client = make_client()
+        answers = iter([["en", "de-DE"], WikiJsError("boom")])
+
+        def lookup():
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        client.active_locales.side_effect = lookup
+        with pytest.raises(ValueError, match="not an active locale"):
+            self._create(client, "de")
+        client.create_page.assert_not_called()
+
+    def test_a_failed_read_earlier_does_not_let_a_write_skip_the_check(self):
+        """A baseline run that hit a down wiki must not leave the next create unchecked."""
+        import json
+
+        calls = []
+        good = {"site": {"id": SITE_ID, "locales": {"active": ["en", "de-DE"]}}}
+
+        def handler(request):
+            calls.append(request)
+            if request.url.path == "/_api/bootstrap":
+                first = len([c for c in calls if c.url.path == "/_api/bootstrap"]) == 1
+                return httpx.Response(401, json={"message": "no"}) if first else httpx.Response(200, json=good)
+            return httpx.Response(500, content=json.dumps({"message": request.url.path}))
+
+        client = WikiJsClient(
+            "https://wiki.example.com", "t", transport=httpx.MockTransport(handler), sleep=lambda _s: None
+        )
+        pages.mark_verified(client=client, locale="de", **self.MARK)  # the wiki failed: marked locally
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.create_page(client, locale="de", **self.CREATE)
+        assert not [c for c in calls if c.method == "POST"]
+
+    def test_create_and_move_ask_the_wiki_afresh_but_mark_verified_accepts_a_remembered_failure(self):
+        client = make_client()
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        client.move_page.return_value = {"ok": True}
+        self._create(client, "en")
+        pages.move_page(client, page_id=PID, destination_path="x/y", destination_locale="en")
+        assert [c.kwargs for c in client.active_locales.call_args_list] == [{}, {}]
+        marked = make_client()
+        pages.mark_verified(client=marked, locale="en", **self.MARK)
+        marked.active_locales.assert_called_once_with(remembered_failure_ok=True)
+
     # --- translation links ---
 
     def test_create_page_refuses_a_translation_link_under_an_inactive_locale(self):
@@ -1373,6 +1422,15 @@ class TestWriteToolsRequireActiveLocale:
             client, locale="de-DE", locale_relations=[{"locale": "en", "path": "x/y"}], **self.CREATE
         )
         client.create_page.assert_called_once()
+
+    def test_the_refusal_says_which_translation_link_is_meant(self):
+        client = make_client()
+        with pytest.raises(ValueError) as err:
+            pages.create_page(
+                client, locale="de-DE", locale_relations=[{"locale": "de", "path": "x/y"}], **self.CREATE
+            )
+        assert type(err.value) is ValueError
+        assert str(err.value).startswith('localeRelations entry "x/y": "de" is not an active locale')
 
     def test_update_page_refuses_a_translation_link_under_an_inactive_locale(self):
         client = make_client()

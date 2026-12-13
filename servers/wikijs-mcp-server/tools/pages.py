@@ -54,16 +54,24 @@ def _validate_target(
 _MAX_PROBED_LOCALES = 10
 
 
-def _active_locales_or_none(client: WikiJsClient) -> list[str]:
+def _active_locales_or_none(client: WikiJsClient, *, remembered_failure_ok: bool = False) -> list[str]:
     """The wiki's active locales; empty when it does not say or cannot be asked.
 
     Best effort: a failed lookup must never turn a miss or an empty list into a
-    different error.
+    different error. `remembered_failure_ok` is for callers that do not need the
+    wiki otherwise (see WikiJsClient.active_locales).
     """
     try:
+        if remembered_failure_ok:
+            return client.active_locales(remembered_failure_ok=True)
         return client.active_locales()
     except WikiJsError:
         return []
+
+
+def _not_active_sentence(locale: str, active: list[str]) -> str:
+    quoted = ", ".join(f'"{code}"' for code in active)
+    return f'"{locale}" is not an active locale of this wiki (active: {quoted})'
 
 
 def _inactive_locale_warning(client: WikiJsClient, locale: str | None) -> str | None:
@@ -73,11 +81,12 @@ def _inactive_locale_warning(client: WikiJsClient, locale: str | None) -> str | 
     active = _active_locales_or_none(client)
     if not active or locale in active:
         return None
-    quoted = ", ".join(f'"{code}"' for code in active)
-    return f'"{locale}" is not an active locale of this wiki (active: {quoted})'
+    return _not_active_sentence(locale, active)
 
 
-def _require_active_locale(client: WikiJsClient | None, locale: str) -> None:
+def _require_active_locale(
+    client: WikiJsClient | None, locale: str, *, remembered_failure_ok: bool = False
+) -> None:
     """Refuse a write under a locale the wiki does not have (#61).
 
     The page would land where nobody reads it, or a verified marker would be
@@ -85,22 +94,33 @@ def _require_active_locale(client: WikiJsClient | None, locale: str) -> None:
     missing or unreadable locale list lets the write through: a failed lookup
     must not block it. Raises a plain ValueError (the MCP boundary only passes
     the text of exactly that type on) before anything is written.
+
+    The list is cached per process, so a refusal is confirmed by one fresh read
+    (the locale may have been switched on since). Only a list that was read again
+    can overturn the refusal; if that read fails, the first verdict stands.
     """
     if client is None:
         return
-    warning = _inactive_locale_warning(client, locale)
-    if warning:
-        # The list is cached per process; the locale may have been switched on since.
-        client.refresh_locales()
-        warning = _inactive_locale_warning(client, locale)
-    if warning:
-        raise ValueError(f"{warning}. Nothing was written; use one of the active locales.")
+    active = _active_locales_or_none(client, remembered_failure_ok=remembered_failure_ok)
+    if not active or locale in active:
+        return
+    client.refresh_locales()
+    fresh = _active_locales_or_none(client)
+    if fresh:
+        if locale in fresh:
+            return
+        active = fresh
+    raise ValueError(f"{_not_active_sentence(locale, active)}. Nothing was written; use one of the active locales.")
 
 
 def _require_active_locales(client: WikiJsClient | None, relations: list[dict[str, str]] | None) -> None:
     """The same check for the locales of a page's translation links."""
     for relation in relations or []:
-        _require_active_locale(client, relation["locale"])
+        try:
+            _require_active_locale(client, relation["locale"])
+        except ValueError as exc:
+            # The caller's own `locale` may be fine; say which entry is not.
+            raise ValueError(f'localeRelations entry "{relation["path"]}": {exc}') from None
 
 
 def _warn_if_empty_under_inactive_locale(
@@ -674,7 +694,7 @@ def mark_verified(
     locale = validate_locale(locale)
     # Before the wiki is asked: a call that is invalid anyway must not cost a request.
     history.require_verification_fields(source_repo, source_ref, page_updated_at)
-    _require_active_locale(client, locale)
+    _require_active_locale(client, locale, remembered_failure_ok=True)
     history.mark_verified(
         page_path=path, locale=locale, source_repo=source_repo,
         source_ref=source_ref, page_updated_at=page_updated_at, summary=summary,

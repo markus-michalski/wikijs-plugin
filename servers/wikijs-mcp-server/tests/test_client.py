@@ -180,34 +180,78 @@ class TestActiveLocales:
         assert client.active_locales() == ["en", "fr"]
         assert len(rec.calls("GET /_api/bootstrap")) == 2
 
+    def test_refresh_picks_up_a_locale_switched_on_since_with_an_explicit_site_id(self):
+        sites = iter(
+            [
+                httpx.Response(200, json={"id": SITE_ID, "locales": {"active": ["en"]}}),
+                httpx.Response(200, json={"id": SITE_ID, "locales": {"active": ["en", "fr"]}}),
+            ]
+        )
+        recorder = Recorder({f"GET /_api/sites/{SITE_ID}": lambda _request: next(sites)})
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == ["en"]
+        assert client.active_locales() == ["en"]
+        client.refresh_locales()
+        assert client.active_locales() == ["en", "fr"]
+        assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 2
+
     def test_refresh_keeps_the_resolved_site_id(self):
         client, rec = make_client({"GET /_api/bootstrap": self.BOOTSTRAP})
         assert client.site_id == SITE_ID
         client.refresh_locales()
         assert client.site_id == SITE_ID
+        assert len(rec.calls("GET /_api/bootstrap")) == 1
 
-    def test_a_wiki_that_is_down_is_not_asked_again_for_a_while(self, monkeypatch):
+    def test_a_failed_read_is_remembered_for_callers_that_accept_it(self, monkeypatch):
         """#61: a baseline run marking N pages must not wait for the timeout N times."""
         now = [1000.0]
         monkeypatch.setattr("tools.client.time.monotonic", lambda: now[0])
         answers = iter([httpx.Response(401, json={"message": "no"}), httpx.Response(200, json=self.BOOTSTRAP)])
         client, rec = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
         with pytest.raises(WikiJsError):
-            client.active_locales()
+            client.active_locales(remembered_failure_ok=True)
         with pytest.raises(WikiJsError):
-            client.active_locales()
+            client.active_locales(remembered_failure_ok=True)
         assert len(rec.calls("GET /_api/bootstrap")) == 1
         now[0] += 61
-        assert client.active_locales() == ["en", "de-DE"]
+        assert client.active_locales(remembered_failure_ok=True) == ["en", "de-DE"]
         assert len(rec.calls("GET /_api/bootstrap")) == 2
+
+    def test_any_failed_read_is_remembered_not_only_a_systemic_one(self):
+        """A read timeout or a 500 from a hanging proxy costs the same wait."""
+        answers = iter([httpx.Response(500, json={"message": "boom"}), httpx.Response(200, json=self.BOOTSTRAP)])
+        client, rec = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
+        with pytest.raises(WikiJsError, match="500"):
+            client.active_locales(remembered_failure_ok=True)
+        with pytest.raises(WikiJsError, match="500"):
+            client.active_locales(remembered_failure_ok=True)
+        assert len(rec.calls("GET /_api/bootstrap")) == 1
+
+    def test_a_remembered_failure_never_holds_back_a_caller_that_needs_the_wiki(self):
+        """#61: create/move ask again, so a wiki that is back is not ignored."""
+        answers = iter([httpx.Response(401, json={"message": "no"}), httpx.Response(200, json=self.BOOTSTRAP)])
+        client, _ = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
+        with pytest.raises(WikiJsError):
+            client.active_locales(remembered_failure_ok=True)
+        assert client.active_locales() == ["en", "de-DE"]
+
+    def test_a_remembered_failure_is_raised_as_a_new_error_each_time(self):
+        client, _ = make_client({"GET /_api/bootstrap": httpx.Response(401, json={"message": "no"})})
+        errors = []
+        for _ in range(3):
+            with pytest.raises(WikiJsError) as err:
+                client.active_locales(remembered_failure_ok=True)
+            errors.append(err.value)
+        assert len({id(e) for e in errors}) == 3
+        assert all("401" in str(e) for e in errors)
 
     def test_refresh_also_forgets_a_remembered_failure(self):
         answers = iter([httpx.Response(401, json={"message": "no"}), httpx.Response(200, json=self.BOOTSTRAP)])
         client, _ = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
         with pytest.raises(WikiJsError):
-            client.active_locales()
+            client.active_locales(remembered_failure_ok=True)
         client.refresh_locales()
-        assert client.active_locales() == ["en", "de-DE"]
+        assert client.active_locales(remembered_failure_ok=True) == ["en", "de-DE"]
 
     def test_bootstrap_without_a_site_is_not_cached(self):
         """A wiki that was not ready yet must be asked again, not stay unreadable."""

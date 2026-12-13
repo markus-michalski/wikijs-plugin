@@ -117,13 +117,15 @@ def test_write_tool_descriptions_say_the_locale_must_be_active():
     async def _list():
         return await mcp.list_tools()
 
-    wanted = {
-        "wikijs_create_page": "locale",
-        "wikijs_move_page": "destinationLocale",
-        "wikijs_mark_verified": "locale",
-    }
+    wanted = [
+        ("wikijs_create_page", "locale"),
+        ("wikijs_create_page", "localeRelations"),
+        ("wikijs_update_page", "localeRelations"),
+        ("wikijs_move_page", "destinationLocale"),
+        ("wikijs_mark_verified", "locale"),
+    ]
     descriptions = {t.name: t.description or "" for t in asyncio.run(_list())}
-    for name, param in wanted.items():
+    for name, param in wanted:
         # The parameter's line plus the lines indented deeper than it (its continuation).
         line = re.search(rf"^[ ]*{param}: .*(?:\n[ ]{{8,}}\S.*)*", descriptions[name], re.MULTILINE)
         assert line, f"{name} has no {param} line"
