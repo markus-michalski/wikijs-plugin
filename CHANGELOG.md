@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- A page lookup by path with a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) no longer reads like a missing page: the error names the wiki's active locales and the locales in which the page exists. Listing and searching pages, and listing the recycle bin, return a `warning` when they come back empty for such a locale. Every tool description and the locale validation now name `de-DE` as the German locale (#59)
+- Tool errors reach the caller with their message instead of only "Error executing tool …" (page not found, refused update, Wiki.js API errors, missing credentials). Errors that are not raised on purpose, such as a `JSONDecodeError`, stay hidden (#59)
 
 ### Security
 - Nothing yet

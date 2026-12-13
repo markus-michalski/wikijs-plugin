@@ -7,15 +7,64 @@ validation in `tools/validation.py`.
 """
 from __future__ import annotations
 
+import functools
+import inspect
+from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from tools import pages
-from tools.client import WikiJsClient
-from tools.config import load_credentials, load_site_id
+from tools.client import WikiJsClient, WikiJsError
+from tools.config import MissingCredentialsError, load_credentials, load_site_id
 
 mcp = MCPServer("wikijs-mcp")
+
+
+def _is_anticipated(exc: Exception) -> bool:
+    """Whether the handlers raised `exc` on purpose, with a message written for the caller.
+
+    That is a plain ValueError (validation, not found, refused update), a WikiJsError
+    and a MissingCredentialsError. Subclasses of ValueError are not: a JSONDecodeError,
+    a UnicodeDecodeError or a pydantic ValidationError out of a library is a bug, and
+    its text is not meant for the caller.
+    """
+    return type(exc) is ValueError or isinstance(exc, (WikiJsError, MissingCredentialsError))
+
+
+def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Register a tool whose anticipated failures reach the caller with their text.
+
+    The MCP SDK treats every exception other than ToolError as a crash and answers
+    only "Error executing tool <name>". The handlers raise ValueError, WikiJsError
+    and MissingCredentialsError with actionable messages ("Page not found ... the
+    page exists in ...", the shrink guard, missing credentials), so those are
+    passed on as ToolError (see `_is_anticipated`). Anything else stays a crash: the
+    SDK logs it with its traceback and shows the caller no details.
+
+    Tools are plain functions: an `async def` would hand back an unawaited coroutine
+    here and its exceptions would never be caught.
+    """
+
+    def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        if inspect.iscoroutinefunction(fn):
+            raise TypeError(f"{fn.__name__}: _tool wraps synchronous tools only")
+
+        @functools.wraps(fn)
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:
+                if _is_anticipated(exc):
+                    raise ToolError(str(exc)) from exc
+                raise
+
+        mcp.tool(**options)(call)
+        return call
+
+    return register
+
 
 _client: WikiJsClient | None = None
 
@@ -42,7 +91,7 @@ def _get_client() -> WikiJsClient:
     return _client
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -110,7 +159,7 @@ def wikijs_create_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -136,7 +185,7 @@ def wikijs_get_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required when using path)
+        locale: Page locale, default "en"; German is "de-DE" (required when using path)
         full: Return the complete content, never truncated (by id or by path).
             Use it only when you really need the whole large page; the content
             can be very large.
@@ -144,7 +193,7 @@ def wikijs_get_page(
     return pages.get_page(_get_client(), page_id=id, path=path, locale=locale, full=full)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -160,14 +209,14 @@ def wikijs_list_pages(
     pagination.has_more / pagination.next_offset in the response.
 
     Args:
-        locale: Filter by locale (e.g. "en", "de-DE")
+        locale: Filter by locale (e.g. "en"; German is "de-DE")
         limit: Max pages to return, default 50, max 200
         offset: Skip N pages for pagination, default 0
     """
     return pages.list_pages(_get_client(), locale=locale, limit=limit, offset=offset)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -179,12 +228,12 @@ def wikijs_search_pages(query: str, locale: str | None = None) -> dict[str, Any]
 
     Args:
         query: Search query (min 2, max 200 chars)
-        locale: Filter results by locale (optional)
+        locale: Filter results by locale (optional; German is "de-DE")
     """
     return pages.search_pages(_get_client(), query=query, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -232,7 +281,7 @@ def wikijs_update_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
         content: New page content — REPLACES the entire page, optional
         title: New title, max 200 chars (optional)
         description: New description, max 255 chars (optional)
@@ -278,7 +327,7 @@ def wikijs_update_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True
     )
@@ -298,12 +347,12 @@ def wikijs_delete_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.delete_page(_get_client(), page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -331,8 +380,8 @@ def wikijs_move_page(
         destinationPath: New path for the page (e.g. "new-category/page-name")
         id: Page ID, a UUID, to move (use this OR path)
         path: Current page path (use this OR id)
-        locale: Current page locale, default "en"
-        destinationLocale: Target locale, default "en"
+        locale: Current page locale, default "en"; German is "de-DE"
+        destinationLocale: Target locale, default "en"; German is "de-DE"
         updateLinks: Also rewrite internal links that pointed to the old path
             in other pages, default False
     """
@@ -347,7 +396,7 @@ def wikijs_move_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -367,13 +416,13 @@ def wikijs_list_page_versions(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
         limit: Max versions to return, default 20, max 200
     """
     return pages.list_page_versions(_get_client(), page_id=id, path=path, locale=locale, limit=limit)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -396,12 +445,12 @@ def wikijs_get_page_version(
         versionId: Version ID from wikijs_list_page_versions
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.get_page_version(_get_client(), version_id=versionId, page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -417,7 +466,7 @@ def wikijs_list_deleted_pages(locale: str = "en") -> dict[str, Any]:
     return pages.list_deleted_pages(_get_client(), locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -439,7 +488,7 @@ def wikijs_restore_page(
         pageId: ID of the deleted page
         versionId: Version ID from the recycle bin entry
         path: Restore under this path instead (optional)
-        locale: Restore into this locale instead (optional)
+        locale: Restore into this locale instead (optional; German is "de-DE")
         title: Restore with this title instead (optional)
     """
     return pages.restore_page(
@@ -447,7 +496,7 @@ def wikijs_restore_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -467,12 +516,12 @@ def wikijs_render_page(
     Args:
         id: Page ID, a UUID (use this OR path)
         path: Page path (use this OR id)
-        locale: Page locale, default "en" (required with path)
+        locale: Page locale, default "en"; German is "de-DE" (required with path)
     """
     return pages.render_page(_get_client(), page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -494,7 +543,7 @@ def wikijs_list_tags(limit: int = 50, query: str | None = None) -> dict[str, Any
     return pages.list_tags(_get_client(), limit=limit, query=query)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     )
@@ -513,7 +562,7 @@ def wikijs_get_page_history(
 
     Args:
         path: Page path (same as passed to create_page/update_page)
-        locale: Filter by locale (optional; omit to see all locales for this path)
+        locale: Filter by locale (optional; German is "de-DE"; omit to see all locales for this path)
         limit: Max entries to return, newest first, default 20, max 200
 
     Returns:
@@ -526,7 +575,7 @@ def wikijs_get_page_history(
     return pages.get_page_history(path=path, locale=locale, limit=limit)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
     )
@@ -555,7 +604,7 @@ def wikijs_mark_verified(
 
     Args:
         path: Page path (same as passed to create_page/update_page; a leading "/" is ignored)
-        locale: Page locale (de-DE, en, ...)
+        locale: Page locale, e.g. "en"; German is "de-DE"
         sourceRepo: Source project name (same value as used for create/update):
             letters, digits, "_", "." and "-", not starting with "-"
         sourceRef: Git commit hash or tag the page was verified against (required);
@@ -572,7 +621,7 @@ def wikijs_mark_verified(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     )
@@ -597,7 +646,7 @@ def wikijs_get_verified_refs(
 
     Args:
         path: Page path (optional; omit to list all verified pages; a leading "/" is ignored)
-        locale: Filter by locale (optional)
+        locale: Filter by locale (optional; German is "de-DE")
 
     Returns:
         {"entries": [{"page_path", "locale", "source_repo", "source_ref", "page_updated_at",

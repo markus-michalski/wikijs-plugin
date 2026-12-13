@@ -56,7 +56,7 @@ _SOURCE_REF_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./+-]{0,199}\Z")
 
 
 def validate_locale(locale: str) -> str:
-    """Validate a locale code (e.g. "en", "de", "en-US")."""
+    """Validate a locale code (e.g. "en", "de-DE"; the wiki's German locale is "de-DE")."""
     if not _LOCALE_RE.match(locale):
         raise ValueError('Locale must be a valid language code (e.g., "en", "de-DE")')
     return locale

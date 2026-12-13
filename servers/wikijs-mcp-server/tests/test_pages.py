@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 from tools import history, pages
-from tools.client import WikiJsClient
+from tools.client import WikiJsClient, WikiJsError
 from tools.validation import CHARACTER_LIMIT, TRUNCATION_MARKER
 
 PID = "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"
@@ -42,6 +42,7 @@ def make_client(**overrides) -> MagicMock:
         "tags": ["existing-tag"],
     }
     client.update_page.return_value = {"ok": True, "message": "Page updated successfully"}
+    client.active_locales.return_value = ["en", "de-DE"]
     for key, value in overrides.items():
         setattr(client, key, value)
     return client
@@ -242,6 +243,191 @@ class TestGetPage:
         client = make_client(get_page_by_id=MagicMock(return_value=None))
         with pytest.raises(ValueError, match="not found"):
             pages.get_page(client, page_id=PID)
+
+
+def only_in(*locales: str) -> dict[str, MagicMock]:
+    """get_page_by_path and page_exists for a wiki whose page exists only under `locales`."""
+    page = {"id": PID, "path": "osticket/api-endpoints", "title": "API", "content": "x"}
+
+    def _lookup(path, locale, **_kwargs):
+        return {**page, "locale": locale} if locale in locales else None
+
+    return {
+        "get_page_by_path": MagicMock(side_effect=_lookup),
+        "page_exists": MagicMock(side_effect=lambda path, locale: locale in locales),
+    }
+
+
+class TestLocaleHintOnMiss:
+    """#59: a miss under a locale the wiki does not have ("de" next to "de-DE")
+    must not read like a missing page."""
+
+    def test_get_page_with_inactive_locale_points_to_the_existing_locale(self):
+        client = make_client(**only_in("de-DE", "en"))
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert 'locale "de"' in message
+        assert "not an active locale" in message
+        assert '"de-DE"' in message
+        assert "exists" in message
+
+    def test_the_probe_downloads_no_content(self):
+        client = make_client(**only_in("de-DE"))
+        with pytest.raises(ValueError):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        assert client.page_exists.call_count == 2
+        # Only the caller's own lookup reads a page body.
+        assert client.get_page_by_path.call_count == 1
+
+    def test_miss_under_an_active_locale_stays_a_plain_miss(self):
+        client = make_client(**only_in("en"))
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de-DE")
+        message = str(exc.value)
+        assert "Page not found at path: osticket/api-endpoints" in message
+        assert "not an active locale" not in message
+        client.page_exists.assert_not_called()
+
+    def test_failing_locale_lookup_keeps_the_plain_miss(self):
+        client = make_client(**only_in("de-DE"))
+        client.active_locales.side_effect = WikiJsError("bootstrap down")
+        with pytest.raises(ValueError, match="Page not found at path: osticket/api-endpoints"):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+
+    def test_wiki_without_locale_list_keeps_the_plain_miss(self):
+        client = make_client(**only_in("de-DE"))
+        client.active_locales.return_value = []
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        assert "not an active locale" not in str(exc.value)
+
+    def test_failing_probe_still_names_the_active_locales(self):
+        client = make_client(**only_in("de-DE"))
+        client.page_exists.side_effect = WikiJsError("timeout")
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert "not an active locale" in message
+        assert '"de-DE"' in message
+        assert "exists" not in message
+
+    def test_page_in_no_active_locale_says_so(self):
+        client = make_client(**only_in())
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert "not an active locale" in message
+        assert "exists in" not in message
+
+    def test_page_in_several_locales_asks_for_one_of_them(self):
+        client = make_client(**only_in("de-DE", "en"))
+        with pytest.raises(ValueError, match="one of these locales"):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+
+    def test_lookup_by_path_in_other_tools_gives_the_hint(self):
+        client = make_client(**only_in("de-DE"))
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.delete_page(client, path="osticket/api-endpoints", locale="de")
+        client.delete_page.assert_not_called()
+
+    def test_update_by_path_gives_the_hint(self):
+        client = make_client(**only_in("de-DE"))
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.update_page(client, path="osticket/api-endpoints", locale="de", content="# New")
+        client.update_page.assert_not_called()
+
+    def test_probes_are_capped(self):
+        client = make_client(**only_in())
+        client.active_locales.return_value = [f"x{i}" for i in range(50)]
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        assert client.page_exists.call_count == pages._MAX_PROBED_LOCALES
+
+    def test_with_a_real_client_against_a_wiki_that_has_only_de_de(self):
+        """The case of the issue end to end: HTTP 404 for "de", bootstrap names "de-DE"."""
+        import json
+
+        from tools.client import path_hash
+
+        route = f"/_api/sites/{SITE_ID}/pages/{path_hash('osticket/api-endpoints')}"
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            calls.append(request)
+            if request.url.path == "/_api/bootstrap":
+                return httpx.Response(
+                    200, json={"site": {"id": SITE_ID, "locales": {"primary": "en", "active": ["de-DE"]}}}
+                )
+            if request.url.path == route:
+                if request.url.params["locale"] == "de-DE":
+                    return httpx.Response(
+                        200,
+                        json={"id": PID, "path": "osticket/api-endpoints", "title": "API", "locale": "de-DE"},
+                    )
+                return httpx.Response(404, json={"ok": False, "message": "This page does not exist."})
+            return httpx.Response(500, content=json.dumps({"message": request.url.path}))
+
+        client = WikiJsClient(
+            "https://wiki.example.com", "t", transport=httpx.MockTransport(handler), sleep=lambda _s: None
+        )
+        with pytest.raises(ValueError) as exc:
+            pages.get_page(client, path="osticket/api-endpoints", locale="de")
+        message = str(exc.value)
+        assert 'not an active locale of this wiki (active: "de-DE")' in message
+        assert 'The page exists in: "de-DE"' in message
+        assert len([c for c in calls if c.url.path == "/_api/bootstrap"]) == 1
+        assert pages.get_page(client, path="osticket/api-endpoints", locale="de-DE")["locale"] == "de-DE"
+
+
+class TestEmptyListingUnderInactiveLocale:
+    """#59: an empty list for a locale the wiki does not have reads like "nothing there"."""
+
+    def test_list_pages_warns(self):
+        client = make_client()
+        client.list_pages.return_value = {"pages": [], "total": 0}
+        result = pages.list_pages(client, locale="de")
+        assert "not an active locale" in result["warning"]
+        assert '"de-DE"' in result["warning"]
+
+    def test_search_pages_warns(self):
+        client = make_client()
+        client.search_pages.return_value = {"results": [], "suggestions": [], "totalHits": 0}
+        assert "not an active locale" in pages.search_pages(client, query="api", locale="de")["warning"]
+
+    def test_list_deleted_pages_warns(self):
+        client = make_client()
+        client.list_deleted.return_value = []
+        assert "not an active locale" in pages.list_deleted_pages(client, locale="de")["warning"]
+
+    def test_listing_with_entries_under_an_inactive_locale_has_no_warning_and_asks_nothing(self):
+        """The locale may have been switched off after its pages were written."""
+        client = make_client()
+        page = {"id": PID, "path": "a", "title": "A", "locale": "de"}
+        client.list_pages.return_value = {"pages": [page], "total": 1}
+        client.search_pages.return_value = {"results": [page], "suggestions": [], "totalHits": 1}
+        client.list_deleted.return_value = [{"pageId": PID, "versionId": "v", "locale": "de"}]
+        assert "warning" not in pages.list_pages(client, locale="de")
+        assert "warning" not in pages.search_pages(client, query="api", locale="de")
+        assert "warning" not in pages.list_deleted_pages(client, locale="de")
+        client.active_locales.assert_not_called()
+
+    def test_empty_listing_under_an_active_locale_has_no_warning(self):
+        client = make_client()
+        client.list_pages.return_value = {"pages": [], "total": 0}
+        assert "warning" not in pages.list_pages(client, locale="en")
+
+    def test_listing_without_a_locale_filter_has_no_warning_and_asks_nothing(self):
+        client = make_client()
+        client.list_pages.return_value = {"pages": [], "total": 0}
+        assert "warning" not in pages.list_pages(client)
+        client.active_locales.assert_not_called()
+
+    def test_failing_locale_lookup_leaves_the_empty_listing_as_it_is(self):
+        client = make_client()
+        client.list_pages.return_value = {"pages": [], "total": 0}
+        client.active_locales.side_effect = WikiJsError("down")
+        assert "warning" not in pages.list_pages(client, locale="de")
 
 
 class TestListPages:

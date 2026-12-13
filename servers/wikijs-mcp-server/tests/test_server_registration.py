@@ -68,20 +68,185 @@ def test_all_tools_registered():
     assert not missing, f"Missing registered tools: {sorted(missing)}"
 
 
+def test_every_locale_parameter_names_the_german_locale():
+    """#59: the German locale is "de-DE". Every tool that takes a locale says so,
+    and none offers a bare "de", which no page in the wiki carries."""
+    from server import mcp
+
+    async def _list():
+        return await mcp.list_tools()
+
+    checked = []
+    for tool in asyncio.run(_list()):
+        params = set((tool.input_schema or {}).get("properties", {}))
+        if not params & {"locale", "destinationLocale"}:
+            continue
+        checked.append(tool.name)
+        description = tool.description or ""
+        assert '"de-DE"' in description, f"{tool.name} does not name the German locale"
+        assert '"de"' not in description, f'{tool.name} still offers a bare "de"'
+    assert "wikijs_get_page" in checked
+
+
+def test_validate_locale_docstring_names_the_german_locale():
+    from tools.validation import validate_locale
+
+    doc = validate_locale.__doc__ or ""
+    assert '"de-DE"' in doc
+    assert '"de"' not in doc
+
+
 def test_tool_error_is_wrapped_not_raised(monkeypatch):
     """A ValueError raised inside a tool handler (e.g. missing id/path) must
     come back as an MCP error result, not propagate as a Python exception —
     verifies pages.py can rely on plain `raise ValueError(...)` without a
     hand-rolled error handler."""
+    from unittest.mock import MagicMock
+
+    import server
     from mcp.client import Client
-    from server import mcp
+
+    # The tool builds its client before it validates; without this the outcome
+    # depends on whether credentials exist on the machine (and a real client
+    # would be left in server._client).
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
 
     async def _call():
-        async with Client(mcp) as client:
+        async with Client(server.mcp) as client:
             return await client.call_tool("wikijs_get_page", {})
 
     result = asyncio.run(_call())
     assert result.is_error
+
+
+def test_locale_hint_reaches_the_mcp_caller(monkeypatch):
+    """#59: the hint must survive the MCP error wrapping, not only pages.py."""
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    fake_client = MagicMock()
+    fake_client.active_locales.return_value = ["en", "de-DE"]
+    fake_client.get_page_by_path.side_effect = lambda path, locale, **_: (
+        {"id": "x", "path": path, "locale": locale} if locale == "de-DE" else None
+    )
+    monkeypatch.setattr(server, "_get_client", lambda: fake_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_get_page", {"path": "osticket/api-endpoints", "locale": "de"}
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert "not an active locale" in text
+    assert '"de-DE"' in text
+
+
+def _call_get_page_with(monkeypatch, error: Exception):
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    fake_client = MagicMock()
+    fake_client.get_page_by_id.side_effect = error
+    monkeypatch.setattr(server, "_get_client", lambda: fake_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_get_page", {"id": "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"}
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    return " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_wiki_error_text_reaches_the_mcp_caller(monkeypatch):
+    from tools.client import WikiJsError
+
+    text = _call_get_page_with(monkeypatch, WikiJsError("Wiki.js API error (HTTP 403): forbidden"))
+    assert "HTTP 403" in text
+
+
+def test_unexpected_error_text_stays_hidden(monkeypatch):
+    text = _call_get_page_with(monkeypatch, KeyError("internal detail"))
+    assert "internal detail" not in text
+
+
+def test_value_error_subclasses_from_libraries_stay_hidden(monkeypatch):
+    """A JSONDecodeError or UnicodeDecodeError is a ValueError, but a bug, not a message for the caller."""
+    import json
+
+    try:
+        json.loads("{broken")
+    except json.JSONDecodeError as exc:
+        error = exc
+    assert "Expecting property name" not in _call_get_page_with(monkeypatch, error)
+    assert "codec" not in _call_get_page_with(monkeypatch, UnicodeDecodeError("utf-8", b"\xff", 0, 1, "codec"))
+
+
+def test_missing_credentials_text_reaches_the_mcp_caller(monkeypatch):
+    """Without credentials the caller must see the setup hint, not a generic error."""
+    import server
+    from mcp.client import Client
+    from tools.config import MissingCredentialsError
+
+    def _no_client():
+        raise MissingCredentialsError("Missing required environment variables WIKIJS_API_URL / WIKIJS_API_TOKEN.")
+
+    monkeypatch.setattr(server, "_get_client", _no_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("wikijs_list_tags", {})
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    assert "WIKIJS_API_TOKEN" in " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_validation_error_text_reaches_the_mcp_caller(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    # The tool builds its client before it validates; keep the test independent of local credentials.
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("wikijs_get_page", {})
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    assert '"id" or "path"' in " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_every_registered_tool_goes_through_the_error_wrapper():
+    """A tool registered with a bare @mcp.tool would hide its error texts again."""
+    from server import mcp
+
+    tools = mcp._tool_manager.list_tools()
+    assert tools
+    unwrapped = [t.name for t in tools if not hasattr(t.fn, "__wrapped__")]
+    assert not unwrapped, f"registered without _tool(): {unwrapped}"
+
+
+def test_tool_wrapper_refuses_async_tools():
+    import pytest
+    import server
+
+    async def _async_tool() -> None: ...
+
+    with pytest.raises(TypeError, match="synchronous"):
+        server._tool()(_async_tool)
 
 
 def test_tool_success_returns_structured_content(monkeypatch):

@@ -86,3 +86,7 @@ class FakeWiki:
 
     def get_page_by_path(self, path: str, locale: str = "en", *, full: bool = False) -> dict[str, Any] | None:
         return self._page((path, locale)) if (path, locale) in self.pages else None
+
+    def active_locales(self) -> list[str]:
+        # A wiki that does not report its locales: a miss stays a plain "Page not found".
+        return []

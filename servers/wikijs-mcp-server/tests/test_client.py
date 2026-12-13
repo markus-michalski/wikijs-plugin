@@ -105,6 +105,108 @@ class TestSiteResolution:
             client.search_pages("hello")
 
 
+class TestActiveLocales:
+    """#59: the wiki's active locales, so a miss under "de" can point to "de-DE"."""
+
+    SITE = {"id": SITE_ID, "locales": {"primary": "en", "active": ["en", "de-DE"]}}
+    BOOTSTRAP = {"site": SITE}
+
+    def test_reads_active_locales_from_bootstrap(self):
+        client, _ = make_client({"GET /_api/bootstrap": self.BOOTSTRAP})
+        assert client.active_locales() == ["en", "de-DE"]
+
+    def test_shares_one_bootstrap_call_with_the_site_id(self):
+        client, rec = make_client(
+            {
+                "GET /_api/bootstrap": self.BOOTSTRAP,
+                f"GET /_api/sites/{SITE_ID}/pages/search": {"results": [], "totalHits": 0},
+            }
+        )
+        client.search_pages("hello")
+        client.active_locales()
+        client.active_locales()
+        assert len(rec.calls("GET /_api/bootstrap")) == 1
+
+    def test_explicit_site_id_reads_the_locales_of_that_site_not_of_the_hostname(self):
+        recorder = Recorder(
+            {
+                # The hostname maps to ANOTHER site; it must not be consulted.
+                "GET /_api/bootstrap": {"site": {"id": "other", "locales": {"active": ["fr"]}}},
+                f"GET /_api/sites/{SITE_ID}": {"id": SITE_ID, "locales": {"active": ["en", "de-DE"]}},
+            }
+        )
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == ["en", "de-DE"]
+        assert client.active_locales() == ["en", "de-DE"]
+        assert client.site_id == SITE_ID
+        assert recorder.calls("GET /_api/bootstrap") == []
+        assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 1
+
+    def test_explicit_site_id_without_an_answer_is_asked_once(self):
+        # No route for the site: the Recorder answers 404.
+        recorder = Recorder()
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == []
+        assert client.active_locales() == []
+        assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 1
+
+    def test_explicit_site_id_the_token_may_not_read_is_asked_once(self):
+        recorder = Recorder({f"GET /_api/sites/{SITE_ID}": httpx.Response(403, json={"message": "forbidden"})})
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        assert client.active_locales() == []
+        assert client.active_locales() == []
+        assert len(recorder.calls(f"GET /_api/sites/{SITE_ID}")) == 1
+
+    def test_explicit_site_id_with_a_server_error_is_raised_and_asked_again(self):
+        answers = iter([httpx.Response(500, json={"message": "boom"}), httpx.Response(200, json=self.SITE)])
+        recorder = Recorder({f"GET /_api/sites/{SITE_ID}": lambda _request: next(answers)})
+        client = WikiJsClient(BASE_URL, "t", site_id=SITE_ID, transport=httpx.MockTransport(recorder))
+        with pytest.raises(WikiJsError):
+            client.active_locales()
+        assert client.active_locales() == ["en", "de-DE"]
+
+    def test_bootstrap_without_a_site_is_not_cached(self):
+        """A wiki that was not ready yet must be asked again, not stay unreadable."""
+        answers = iter([{"site": {}}, self.BOOTSTRAP])
+        client, rec = make_client({"GET /_api/bootstrap": lambda _request: httpx.Response(200, json=next(answers))})
+        assert client.active_locales() == []
+        assert client.active_locales() == ["en", "de-DE"]
+        assert len(rec.calls("GET /_api/bootstrap")) == 2
+
+    def test_bootstrap_without_locales_gives_an_empty_list(self):
+        client, _ = make_client({"GET /_api/bootstrap": {"site": {"id": SITE_ID}}})
+        assert client.active_locales() == []
+
+    def test_malformed_locales_are_ignored(self):
+        client, _ = make_client(
+            {"GET /_api/bootstrap": {"site": {"id": SITE_ID, "locales": {"active": ["en", 7, None]}}}}
+        )
+        assert client.active_locales() == ["en"]
+
+
+class TestPageExists:
+    """#59: the probe behind the locale hint downloads no content."""
+
+    def route(self):
+        return f"GET /_api/sites/{SITE_ID}/pages/{path_hash('a/b')}"
+
+    def test_true_for_an_existing_page_and_asks_for_no_content(self):
+        client, rec = make_client({self.route(): {"id": PAGE_ID, "path": "a/b", "locale": "de-DE"}})
+        assert client.page_exists("a/b", "de-DE") is True
+        request = rec.calls(self.route())[0]
+        assert request.url.params["locale"] == "de-DE"
+        assert request.url.params["withContent"] == "false"
+
+    def test_false_for_a_404(self):
+        client, _ = make_client({self.route(): httpx.Response(404, json={"message": "This page does not exist."})})
+        assert client.page_exists("a/b", "de") is False
+
+    def test_other_errors_are_raised(self):
+        client, _ = make_client({self.route(): httpx.Response(403, json={"message": "forbidden"})})
+        with pytest.raises(WikiJsError):
+            client.page_exists("a/b", "en")
+
+
 class TestRequest:
     def test_malformed_page_id_is_wrapped_not_leaked(self):
         client, _ = make_client()
