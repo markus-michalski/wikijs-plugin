@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- Nothing yet
+- `wikijs_create_page`, `wikijs_move_page` (`destinationLocale`) and `wikijs_mark_verified` refuse a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) and name the active locales; nothing is created, moved or recorded then. If the wiki's locale list cannot be read, they behave as before. `wikijs_mark_verified` now reads that list when credentials are configured, so it is no longer strictly local; without credentials it still writes the marker locally (#61)
 
 ### Deprecated
 - Nothing yet

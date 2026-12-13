@@ -499,14 +499,14 @@ class TestCreatePageSourceTracking:
         client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
         pages.create_page(
             client, path="new/page", title="New", content="content", description="desc",
-            locale="de", source_repo="wikijs-plugin", source_ref="abc123", summary="Initial docs",
+            locale="de-DE", source_repo="wikijs-plugin", source_ref="abc123", summary="Initial docs",
         )
         entries = history.get_page_history("new/page")
         assert len(entries) == 1
         assert entries[0]["source_ref"] == "abc123"
         assert entries[0]["source_repo"] == "wikijs-plugin"
         assert entries[0]["summary"] == "Initial docs"
-        assert entries[0]["locale"] == "de"
+        assert entries[0]["locale"] == "de-DE"
 
     def test_no_history_row_when_no_source_fields_given(self):
         client = make_client()
@@ -1244,3 +1244,120 @@ class TestUpdatePageConcurrentEditGuard:
         client = self._client()
         with pytest.raises(ValueError, match="full=true"):
             pages.update_page(client, page_id=PID, is_published=True, expected_updated_at="2026-01-01T00:00:00.000Z")
+
+
+class TestWriteToolsRequireActiveLocale:
+    """#61: a write under a locale the wiki does not have must not go through."""
+
+    CREATE = dict(path="new/page", title="New", content="content", description="desc")
+    MARK = dict(
+        path="a/b", source_repo="repo", source_ref="abc123", page_updated_at="2026-10-01T10:00:00.000Z"
+    )
+
+    def _create(self, client, locale):
+        return pages.create_page(client, locale=locale, **self.CREATE)
+
+    # --- create_page ---
+
+    def test_create_page_under_an_inactive_locale_writes_nothing_and_names_the_active_ones(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="not an active locale") as err:
+            self._create(client, "de")
+        assert type(err.value) is ValueError
+        assert '"de-DE"' in str(err.value)
+        client.create_page.assert_not_called()
+
+    def test_create_page_logs_no_history_when_refused(self):
+        client = make_client()
+        with pytest.raises(ValueError):
+            pages.create_page(client, locale="de", source_ref="abc123", source_repo="r", **self.CREATE)
+        assert history.get_page_history("new/page") == []
+
+    @pytest.mark.parametrize("locale", ["en", "de-DE"])
+    def test_create_page_under_an_active_locale_still_works(self, locale):
+        client = make_client()
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        self._create(client, locale)
+        client.create_page.assert_called_once()
+
+    def test_create_page_with_a_malformed_locale_keeps_the_format_error(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="valid language code"):
+            self._create(client, "not a locale!")
+        client.active_locales.assert_not_called()
+
+    @pytest.mark.parametrize("failure", [{"return_value": []}, {"side_effect": WikiJsError("boom")}])
+    def test_create_page_goes_ahead_when_the_locale_list_is_unavailable(self, failure):
+        client = make_client()
+        client.active_locales.configure_mock(**failure)
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        self._create(client, "de")
+        client.create_page.assert_called_once()
+
+    # --- move_page ---
+
+    def test_move_page_to_an_inactive_locale_moves_nothing_and_looks_nothing_up(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="not an active locale") as err:
+            pages.move_page(
+                client, path="test/page", locale="en", destination_path="x/y", destination_locale="de"
+            )
+        assert type(err.value) is ValueError
+        assert '"de-DE"' in str(err.value)
+        client.move_page.assert_not_called()
+        client.get_page_by_path.assert_not_called()
+
+    @pytest.mark.parametrize("destination_locale", ["en", "de-DE"])
+    def test_move_page_to_an_active_locale_still_works(self, destination_locale):
+        client = make_client()
+        client.move_page.return_value = {"ok": True}
+        pages.move_page(
+            client, page_id=PID, destination_path="x/y", destination_locale=destination_locale
+        )
+        client.move_page.assert_called_once()
+
+    @pytest.mark.parametrize("failure", [{"return_value": []}, {"side_effect": WikiJsError("boom")}])
+    def test_move_page_goes_ahead_when_the_locale_list_is_unavailable(self, failure):
+        client = make_client()
+        client.active_locales.configure_mock(**failure)
+        client.move_page.return_value = {"ok": True}
+        pages.move_page(client, page_id=PID, destination_path="x/y", destination_locale="de")
+        client.move_page.assert_called_once()
+
+    def test_move_page_keeps_the_source_locale_miss_message(self):
+        """Only the destination is a write target; the source goes through the #59 lookup hint."""
+        client = make_client(get_page_by_path=MagicMock(return_value=None))
+        with pytest.raises(ValueError, match="Page not found"):
+            pages.move_page(client, path="test/page", locale="en", destination_path="x/y")
+
+    # --- mark_verified ---
+
+    def test_mark_verified_under_an_inactive_locale_records_nothing(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="not an active locale") as err:
+            pages.mark_verified(client=client, locale="de", **self.MARK)
+        assert type(err.value) is ValueError
+        assert '"de-DE"' in str(err.value)
+        assert history.get_verified_refs(page_path="a/b") == []
+
+    def test_mark_verified_under_an_active_locale_still_records(self):
+        pages.mark_verified(client=make_client(), locale="de-DE", **self.MARK)
+        assert history.get_verified_refs(page_path="a/b", locale="de-DE")[0]["source_ref"] == "abc123"
+
+    def test_mark_verified_without_a_client_stays_local(self):
+        """doc-check marks pages it has just read; it passes no client and asks nothing."""
+        pages.mark_verified(locale="de", **self.MARK)
+        assert history.get_verified_refs(page_path="a/b", locale="de")[0]["source_ref"] == "abc123"
+
+    @pytest.mark.parametrize("failure", [{"return_value": []}, {"side_effect": WikiJsError("boom")}])
+    def test_mark_verified_goes_ahead_when_the_locale_list_is_unavailable(self, failure):
+        client = make_client()
+        client.active_locales.configure_mock(**failure)
+        pages.mark_verified(client=client, locale="de", **self.MARK)
+        assert history.get_verified_refs(page_path="a/b", locale="de")
+
+    def test_mark_verified_never_writes_to_the_wiki(self):
+        client = make_client()
+        pages.mark_verified(client=client, locale="de-DE", **self.MARK)
+        for name in ("create_page", "update_page", "move_page", "delete_page"):
+            getattr(client, name).assert_not_called()

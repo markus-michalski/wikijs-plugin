@@ -77,6 +77,22 @@ def _inactive_locale_warning(client: WikiJsClient, locale: str | None) -> str | 
     return f'"{locale}" is not an active locale of this wiki (active: {quoted})'
 
 
+def _require_active_locale(client: WikiJsClient | None, locale: str) -> None:
+    """Refuse a write under a locale the wiki does not have (#61).
+
+    The page would land where nobody reads it, or a verified marker would be
+    filed under a locale that doc-check never looks at. Like the read side, a
+    missing or unreadable locale list lets the write through: a failed lookup
+    must not block it. Raises a plain ValueError (the MCP boundary only passes
+    the text of exactly that type on) before anything is written.
+    """
+    if client is None:
+        return
+    warning = _inactive_locale_warning(client, locale)
+    if warning:
+        raise ValueError(f"{warning}. Nothing was written; use one of the active locales.")
+
+
 def _warn_if_empty_under_inactive_locale(
     client: WikiJsClient, result: dict[str, Any], locale: str | None, *, empty: bool
 ) -> dict[str, Any]:
@@ -263,6 +279,7 @@ def create_page(
     tags = validate_tags(tags or [])
     if locale_relations is not None:
         locale_relations = validate_locale_relations(locale_relations)
+    _require_active_locale(client, locale)
 
     page = client.create_page(
         path=path,
@@ -631,14 +648,19 @@ def mark_verified(
     source_ref: str,
     page_updated_at: str,
     summary: str = "",
+    client: WikiJsClient | None = None,
 ) -> dict[str, Any]:
-    """Local-only: record that a page was checked against the source at source_ref.
+    """Record that a page was checked against the source at source_ref.
 
-    Takes no WikiJsClient and never rewrites the page, so the baseline run can
-    mark passing pages without touching Wiki.js.
+    Never rewrites the page, so the baseline run can mark passing pages without
+    touching Wiki.js. With a client, the locale must be one the wiki has (a
+    marker under another locale would never be found again); without one,
+    nothing is asked and the marker is only written locally, as doc-check does
+    for pages it has just read.
     """
     path = _normalize_verification_path(path)
     locale = validate_locale(locale)
+    _require_active_locale(client, locale)
     history.mark_verified(
         page_path=path, locale=locale, source_repo=source_repo,
         source_ref=source_ref, page_updated_at=page_updated_at, summary=summary,
@@ -685,6 +707,7 @@ def move_page(
     destination_locale = validate_locale(destination_locale)
     destination_path = validate_path(destination_path)
     page_id, path, locale = _validate_target(page_id, path, locale)
+    _require_active_locale(client, destination_locale)
 
     source_path = path
     if page_id is None:

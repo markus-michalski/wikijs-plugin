@@ -120,7 +120,8 @@ def wikijs_create_page(
         title: Page title (max 200 chars)
         content: Page content in markdown or HTML
         description: Meta description (max 255 chars)
-        locale: Page locale, default "en" (German is "de-DE")
+        locale: Page locale, default "en" (German is "de-DE"); must be an active locale
+            of the wiki, otherwise nothing is created
         editor: Editor id, "markdown" (default) or any other editor the wiki offers
         isPublished: Publish immediately, default True
         tags: Tags for categorization
@@ -381,7 +382,8 @@ def wikijs_move_page(
         id: Page ID, a UUID, to move (use this OR path)
         path: Current page path (use this OR id)
         locale: Current page locale, default "en"; German is "de-DE"
-        destinationLocale: Target locale, default "en"; German is "de-DE"
+        destinationLocale: Target locale, default "en"; German is "de-DE"; must be an
+            active locale of the wiki, otherwise nothing is moved
         updateLinks: Also rewrite internal links that pointed to the old path
             in other pages, default False
     """
@@ -577,7 +579,7 @@ def wikijs_get_page_history(
 
 @_tool(
     annotations=ToolAnnotations(
-        read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+        read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
 )
 def wikijs_mark_verified(
@@ -590,12 +592,16 @@ def wikijs_mark_verified(
 ) -> dict[str, Any]:
     """Record that a page was checked against the source code at a given commit.
 
-    Local-only write to the SQLite history DB (~/.wikijs-plugin/wikijs-plugin.db) —
-    never calls the Wiki.js API and never changes the page. Call it only after
-    the source-check claim check passed for this page at sourceRef (or after the
-    reported findings were fixed). A sourceRef logged by create/update only means
-    "written at"; this marker means "verified at" and is what diff-based updates
-    start from.
+    Writes to the local SQLite history DB (~/.wikijs-plugin/wikijs-plugin.db) and
+    never changes the page. The only request to Wiki.js is a read of the wiki's
+    active locales, to refuse a locale the wiki does not have (the marker would
+    never be found again); without credentials that check is skipped and the
+    marker is still written.
+
+    Call it only after the source-check claim check passed for this page at
+    sourceRef (or after the reported findings were fixed). A sourceRef logged by
+    create/update only means "written at"; this marker means "verified at" and is
+    what diff-based updates start from.
 
     Pass the page's current updatedAt (from wikijs_get_page, read AFTER the last
     publish; wikijs_list_pages also returns it). It records which page state was
@@ -604,7 +610,8 @@ def wikijs_mark_verified(
 
     Args:
         path: Page path (same as passed to create_page/update_page; a leading "/" is ignored)
-        locale: Page locale, e.g. "en"; German is "de-DE"
+        locale: Page locale, e.g. "en"; German is "de-DE"; must be an active locale of
+            the wiki (checked whenever credentials are configured)
         sourceRepo: Source project name (same value as used for create/update):
             letters, digits, "_", "." and "-", not starting with "-"
         sourceRef: Git commit hash or tag the page was verified against (required);
@@ -615,9 +622,15 @@ def wikijs_mark_verified(
     Returns:
         {"message": "..."}
     """
+    try:
+        client: WikiJsClient | None = _get_client()
+    except MissingCredentialsError:
+        # The baseline run must work without the wiki: nothing to ask, so the locale
+        # is only checked for its format and the marker is written locally.
+        client = None
     return pages.mark_verified(
         path=path, locale=locale, source_repo=sourceRepo, source_ref=sourceRef,
-        page_updated_at=pageUpdatedAt, summary=summary,
+        page_updated_at=pageUpdatedAt, summary=summary, client=client,
     )
 
 
