@@ -223,9 +223,11 @@ class TestActiveLocales:
         client, rec = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
         with pytest.raises(WikiJsError, match="500"):
             client.active_locales(remembered_failure_ok=True)
-        with pytest.raises(WikiJsError, match="500"):
+        with pytest.raises(WikiJsError, match="500") as again:
             client.active_locales(remembered_failure_ok=True)
         assert len(rec.calls("GET /_api/bootstrap")) == 1
+        assert not again.value.systemic, "a remembered failure keeps the flag of the original one"
+        assert again.value.status_code == 500
 
     def test_a_remembered_failure_never_holds_back_a_caller_that_needs_the_wiki(self):
         """#61: create/move ask again, so a wiki that is back is not ignored."""
@@ -234,6 +236,8 @@ class TestActiveLocales:
         with pytest.raises(WikiJsError):
             client.active_locales(remembered_failure_ok=True)
         assert client.active_locales() == ["en", "de-DE"]
+        # The successful read cleared the failure: a caller that accepts one gets the list.
+        assert client.active_locales(remembered_failure_ok=True) == ["en", "de-DE"]
 
     def test_a_remembered_failure_is_raised_as_a_new_error_each_time(self):
         client, _ = make_client({"GET /_api/bootstrap": httpx.Response(401, json={"message": "no"})})
