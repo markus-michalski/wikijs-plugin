@@ -204,12 +204,17 @@ def test_missing_credentials_text_reaches_the_mcp_caller(monkeypatch):
     assert "WIKIJS_API_TOKEN" in " ".join(getattr(block, "text", "") for block in result.content)
 
 
-def test_validation_error_text_reaches_the_mcp_caller():
+def test_validation_error_text_reaches_the_mcp_caller(monkeypatch):
+    from unittest.mock import MagicMock
+
+    import server
     from mcp.client import Client
-    from server import mcp
+
+    # The tool builds its client before it validates; keep the test independent of local credentials.
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
 
     async def _call():
-        async with Client(mcp) as client:
+        async with Client(server.mcp) as client:
             return await client.call_tool("wikijs_get_page", {})
 
     result = asyncio.run(_call())
