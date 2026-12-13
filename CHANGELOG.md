@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- `wikijs_create_page`, `wikijs_move_page` (`destinationLocale`) and `wikijs_mark_verified` refuse a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) and name the active locales; nothing is created, moved or recorded then. The same holds for the locales of `localeRelations` in `wikijs_create_page` and `wikijs_update_page`. A locale switched on since the list was read is picked up (the list is re-read once before a refusal). If the wiki's locale list cannot be read, they behave as before; after a failed attempt to read the locale list, `wikijs_mark_verified` does not ask the wiki again for a minute, so marking many pages while it is down stays fast. `wikijs_mark_verified` now reads that list when credentials are configured, so it is no longer strictly local; without credentials it still writes the marker locally (#61)
+- Nothing yet
 
 ### Deprecated
 - Nothing yet
@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Nothing yet
+
+## [2.6.2] - 2026-12-13
+
+### Changed
+- `wikijs_create_page`, `wikijs_move_page` (`destinationLocale`) and `wikijs_mark_verified` refuse a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) and name the active locales; nothing is created, moved or recorded then. The same holds for the locales of `localeRelations` in `wikijs_create_page` and `wikijs_update_page`. A locale switched on since the list was read is picked up (the list is re-read once before a refusal). If the wiki's locale list cannot be read, they behave as before; after a failed attempt to read the locale list, `wikijs_mark_verified` does not ask the wiki again for a minute, so marking many pages while it is down stays fast. `wikijs_mark_verified` now reads that list when credentials are configured, so it is no longer strictly local; without credentials it still writes the marker locally (#61)
 
 ## [2.6.1] - 2026-12-13
 
@@ -167,7 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.0.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.0.0
 [1.1.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.1.0
-[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.6.2...HEAD
 [1.2.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.0
 [1.2.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.1
 [1.2.2]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.2
@@ -185,3 +190,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [2.5.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.5.0
 [2.6.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.0
 [2.6.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.1
+[2.6.2]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.2
