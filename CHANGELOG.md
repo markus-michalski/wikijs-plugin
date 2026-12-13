@@ -22,11 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- A page lookup by path with a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) no longer reads like a missing page: the error names the wiki's active locales and the locales in which the page exists. Listing and searching pages, and listing the recycle bin, return a `warning` when they come back empty for such a locale. Every tool description and the locale validation now name `de-DE` as the German locale (#59)
-- Tool errors reach the caller with their message instead of only "Error executing tool …" (page not found, refused update, Wiki.js API errors, missing credentials). Errors that are not raised on purpose, such as a `JSONDecodeError`, stay hidden (#59)
+- Nothing yet
 
 ### Security
 - Nothing yet
+
+## [2.6.1] - 2026-12-13
+
+### Fixed
+- A page lookup by path with a locale the wiki does not have (for example `de`, where the German locale is `de-DE`) no longer reads like a missing page: the error names the wiki's active locales and the locales in which the page exists. Listing and searching pages, and listing the recycle bin, return a `warning` when they come back empty for such a locale. Every tool description and the locale validation now name `de-DE` as the German locale (#59)
+- Tool errors reach the caller with their message instead of only "Error executing tool …" (page not found, refused update, Wiki.js API errors, missing credentials). Errors that are not raised on purpose, such as a `JSONDecodeError`, stay hidden (#59)
 
 ## [2.6.0] - 2026-12-11
 
@@ -162,7 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.0.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.0.0
 [1.1.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.1.0
-[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/wikijs-plugin/compare/v2.6.1...HEAD
 [1.2.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.0
 [1.2.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.1
 [1.2.2]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v1.2.2
@@ -179,3 +184,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [2.4.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.4.0
 [2.5.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.5.0
 [2.6.0]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.0
+[2.6.1]: https://github.com/markus-michalski/wikijs-plugin/releases/tag/v2.6.1
