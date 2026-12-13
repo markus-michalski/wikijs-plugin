@@ -101,11 +101,18 @@ def test_tool_error_is_wrapped_not_raised(monkeypatch):
     come back as an MCP error result, not propagate as a Python exception —
     verifies pages.py can rely on plain `raise ValueError(...)` without a
     hand-rolled error handler."""
+    from unittest.mock import MagicMock
+
+    import server
     from mcp.client import Client
-    from server import mcp
+
+    # The tool builds its client before it validates; without this the outcome
+    # depends on whether credentials exist on the machine (and a real client
+    # would be left in server._client).
+    monkeypatch.setattr(server, "_get_client", lambda: MagicMock())
 
     async def _call():
-        async with Client(mcp) as client:
+        async with Client(server.mcp) as client:
             return await client.call_tool("wikijs_get_page", {})
 
     result = asyncio.run(_call())
