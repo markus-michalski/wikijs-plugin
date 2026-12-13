@@ -19,11 +19,12 @@ SERVER_PY = SERVER_DIR / "server.py"
 
 
 def _mcp_tool_functions() -> set[str]:
-    """Names of every function decorated with @mcp.tool(...) in server.py.
+    """Names of every function decorated with @mcp.tool(...) or @_tool(...) in server.py.
 
     This is the single source of truth for the expected tool set. It is parsed
-    statically, so it needs no credentials and no import. @mcp.tool() is used
-    without a name= argument, so each tool registers under its function name.
+    statically, so it needs no credentials and no import. `_tool` registers
+    through mcp.tool() (passing anticipated errors on as ToolError); neither is
+    given a name= argument, so each tool registers under its function name.
     """
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
     names: set[str] = set()
@@ -32,12 +33,14 @@ def _mcp_tool_functions() -> set[str]:
             continue
         for decorator in node.decorator_list:
             target = decorator.func if isinstance(decorator, ast.Call) else decorator
-            if (
+            is_mcp_tool = (
                 isinstance(target, ast.Attribute)
                 and target.attr == "tool"
                 and isinstance(target.value, ast.Name)
                 and target.value.id == "mcp"
-            ):
+            )
+            is_wrapped_tool = isinstance(target, ast.Name) and target.id == "_tool"
+            if is_mcp_tool or is_wrapped_tool:
                 names.add(node.name)
     return names
 

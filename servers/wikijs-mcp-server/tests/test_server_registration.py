@@ -112,6 +112,66 @@ def test_tool_error_is_wrapped_not_raised(monkeypatch):
     assert result.is_error
 
 
+def test_locale_hint_reaches_the_mcp_caller(monkeypatch):
+    """#59: the hint must survive the MCP error wrapping, not only pages.py."""
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    fake_client = MagicMock()
+    fake_client.active_locales.return_value = ["en", "de-DE"]
+    fake_client.get_page_by_path.side_effect = lambda path, locale, **_: (
+        {"id": "x", "path": path, "locale": locale} if locale == "de-DE" else None
+    )
+    monkeypatch.setattr(server, "_get_client", lambda: fake_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_get_page", {"path": "osticket/api-endpoints", "locale": "de"}
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert "not an active locale" in text
+    assert '"de-DE"' in text
+
+
+def _call_get_page_with(monkeypatch, error: Exception):
+    from unittest.mock import MagicMock
+
+    import server
+    from mcp.client import Client
+
+    fake_client = MagicMock()
+    fake_client.get_page_by_id.side_effect = error
+    monkeypatch.setattr(server, "_get_client", lambda: fake_client)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_get_page", {"id": "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a"}
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    return " ".join(getattr(block, "text", "") for block in result.content)
+
+
+def test_wiki_error_text_reaches_the_mcp_caller(monkeypatch):
+    from tools.client import WikiJsError
+
+    text = _call_get_page_with(monkeypatch, WikiJsError("Wiki.js API error (HTTP 403): forbidden"))
+    assert "HTTP 403" in text
+
+
+def test_unexpected_error_text_stays_hidden(monkeypatch):
+    text = _call_get_page_with(monkeypatch, KeyError("internal detail"))
+    assert "internal detail" not in text
+
+
 def test_tool_success_returns_structured_content(monkeypatch):
     from unittest.mock import MagicMock
 

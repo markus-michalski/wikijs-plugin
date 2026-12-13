@@ -7,15 +7,45 @@ validation in `tools/validation.py`.
 """
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from tools import pages
-from tools.client import WikiJsClient
-from tools.config import load_credentials, load_site_id
+from tools.client import WikiJsClient, WikiJsError
+from tools.config import MissingCredentialsError, load_credentials, load_site_id
 
 mcp = MCPServer("wikijs-mcp")
+
+# Failures the handlers raise on purpose, with a message written for the caller.
+_ANTICIPATED_ERRORS = (ValueError, WikiJsError, MissingCredentialsError)
+
+
+def _tool(**options: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Register a tool whose anticipated failures reach the caller with their text.
+
+    The MCP SDK treats every exception other than ToolError as a crash and answers
+    only "Error executing tool <name>". The handlers raise ValueError, WikiJsError
+    and MissingCredentialsError with actionable messages ("Page not found ... the
+    page exists in ...", the shrink guard, missing credentials), so those are
+    passed on as ToolError. Anything else stays a crash and is not shown.
+    """
+
+    def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(fn)
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except _ANTICIPATED_ERRORS as exc:
+                raise ToolError(str(exc)) from exc
+
+        mcp.tool(**options)(call)
+        return call
+
+    return register
 
 _client: WikiJsClient | None = None
 
@@ -42,7 +72,7 @@ def _get_client() -> WikiJsClient:
     return _client
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -110,7 +140,7 @@ def wikijs_create_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -144,7 +174,7 @@ def wikijs_get_page(
     return pages.get_page(_get_client(), page_id=id, path=path, locale=locale, full=full)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -167,7 +197,7 @@ def wikijs_list_pages(
     return pages.list_pages(_get_client(), locale=locale, limit=limit, offset=offset)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -184,7 +214,7 @@ def wikijs_search_pages(query: str, locale: str | None = None) -> dict[str, Any]
     return pages.search_pages(_get_client(), query=query, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -278,7 +308,7 @@ def wikijs_update_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True
     )
@@ -303,7 +333,7 @@ def wikijs_delete_page(
     return pages.delete_page(_get_client(), page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -347,7 +377,7 @@ def wikijs_move_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -373,7 +403,7 @@ def wikijs_list_page_versions(
     return pages.list_page_versions(_get_client(), page_id=id, path=path, locale=locale, limit=limit)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -401,7 +431,7 @@ def wikijs_get_page_version(
     return pages.get_page_version(_get_client(), version_id=versionId, page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -417,7 +447,7 @@ def wikijs_list_deleted_pages(locale: str = "en") -> dict[str, Any]:
     return pages.list_deleted_pages(_get_client(), locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
     )
@@ -447,7 +477,7 @@ def wikijs_restore_page(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -472,7 +502,7 @@ def wikijs_render_page(
     return pages.render_page(_get_client(), page_id=id, path=path, locale=locale)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
     )
@@ -494,7 +524,7 @@ def wikijs_list_tags(limit: int = 50, query: str | None = None) -> dict[str, Any
     return pages.list_tags(_get_client(), limit=limit, query=query)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     )
@@ -526,7 +556,7 @@ def wikijs_get_page_history(
     return pages.get_page_history(path=path, locale=locale, limit=limit)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
     )
@@ -572,7 +602,7 @@ def wikijs_mark_verified(
     )
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     )
