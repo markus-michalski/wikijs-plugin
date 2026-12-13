@@ -106,6 +106,26 @@ def one_per_batch(monkeypatch):
 # --- the first verification of a page needs a person ------------------------------------
 
 
+def test_the_unattended_run_marks_without_a_client(tmp_path, monkeypatch):
+    """#61: mark_verified checks the locale only when it gets a client. doc-check marks
+    pages it has just read; a client here would add a request per run and could abort
+    the run on a page whose locale was switched off since."""
+    world = World(tmp_path, names=("a",), new=("n",))
+    calls = []
+    real = checker.pages.mark_verified
+
+    def spy(**kwargs):
+        calls.append(kwargs)
+        return real(**kwargs)
+
+    monkeypatch.setattr(checker.pages, "mark_verified", spy)
+
+    world.check(Reviewer())
+
+    assert calls
+    assert all(kwargs.get("client") is None for kwargs in calls)
+
+
 def test_a_page_that_was_never_verified_waits_for_confirmation(tmp_path):
     world = World(tmp_path, names=("a",), new=("n",))
 

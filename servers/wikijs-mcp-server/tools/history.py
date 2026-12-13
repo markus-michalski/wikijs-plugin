@@ -35,6 +35,22 @@ def log_page_change(
             )
 
 
+def require_verification_fields(
+    source_repo: str, source_ref: str, page_updated_at: str
+) -> tuple[str, str, str]:
+    """The three required values of a verification marker, stripped, or a ValueError."""
+    source_repo = source_repo.strip()
+    source_ref = source_ref.strip()
+    page_updated_at = page_updated_at.strip()
+    if not source_repo:
+        raise ValueError("source_repo is required to mark a page as verified")
+    if not source_ref:
+        raise ValueError("source_ref is required to mark a page as verified")
+    if not page_updated_at:
+        raise ValueError("page_updated_at is required to mark a page as verified")
+    return source_repo, source_ref, page_updated_at
+
+
 def mark_verified(
     *,
     page_path: str,
@@ -53,15 +69,9 @@ def mark_verified(
     Values are stored stripped, since a trailing newline copied from
     `git rev-parse HEAD` would break `git diff {ref}..HEAD`.
     """
-    source_repo = source_repo.strip()
-    source_ref = source_ref.strip()
-    page_updated_at = page_updated_at.strip()
-    if not source_repo:
-        raise ValueError("source_repo is required to mark a page as verified")
-    if not source_ref:
-        raise ValueError("source_ref is required to mark a page as verified")
-    if not page_updated_at:
-        raise ValueError("page_updated_at is required to mark a page as verified")
+    source_repo, source_ref, page_updated_at = require_verification_fields(
+        source_repo, source_ref, page_updated_at
+    )
     log_page_change(
         page_path=page_path, locale=locale, source_repo=source_repo,
         source_ref=source_ref, summary=summary, verified=True, page_updated_at=page_updated_at,

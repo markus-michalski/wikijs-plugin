@@ -199,6 +199,8 @@ und blockiert nichts, es zeigt Lücken.
   einem älteren Checkout gemacht, bleibt dieser Ref gültig, der nächste Diff wird nur größer.
 - `wikijs_mark_verified` ändert die Wiki.js-Seite nicht, es schreibt nur in die lokale DB. Wird die
   Seite zusätzlich aktualisiert, markiert der Aufrufer nach dem Publish (siehe `DOCS_COMMON.md`).
+- `locale` ist die Locale der gelesenen Seite (z. B. `de-DE`). Eine im Wiki nicht aktive Locale lehnt das Tool
+  ab und nennt die aktiven; dann mit der Locale aus `wikijs_get_page` erneut aufrufen.
 
 ### 3. Update aus dem Diff (nur für verifizierte Seiten)
 

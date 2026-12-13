@@ -90,7 +90,17 @@ def _require_active_locale(client: WikiJsClient | None, locale: str) -> None:
         return
     warning = _inactive_locale_warning(client, locale)
     if warning:
+        # The list is cached per process; the locale may have been switched on since.
+        client.refresh_locales()
+        warning = _inactive_locale_warning(client, locale)
+    if warning:
         raise ValueError(f"{warning}. Nothing was written; use one of the active locales.")
+
+
+def _require_active_locales(client: WikiJsClient | None, relations: list[dict[str, str]] | None) -> None:
+    """The same check for the locales of a page's translation links."""
+    for relation in relations or []:
+        _require_active_locale(client, relation["locale"])
 
 
 def _warn_if_empty_under_inactive_locale(
@@ -280,6 +290,7 @@ def create_page(
     if locale_relations is not None:
         locale_relations = validate_locale_relations(locale_relations)
     _require_active_locale(client, locale)
+    _require_active_locales(client, locale_relations)
 
     page = client.create_page(
         path=path,
@@ -530,6 +541,7 @@ def update_page(
         tags = validate_tags(tags)
     if locale_relations is not None:
         locale_relations = validate_locale_relations(locale_relations)
+        _require_active_locales(client, locale_relations)
 
     resolved_id = page_id
     current_page: dict[str, Any] | None = None
@@ -660,6 +672,8 @@ def mark_verified(
     """
     path = _normalize_verification_path(path)
     locale = validate_locale(locale)
+    # Before the wiki is asked: a call that is invalid anyway must not cost a request.
+    history.require_verification_fields(source_repo, source_ref, page_updated_at)
     _require_active_locale(client, locale)
     history.mark_verified(
         page_path=path, locale=locale, source_repo=source_repo,

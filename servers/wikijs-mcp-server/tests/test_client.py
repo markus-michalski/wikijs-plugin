@@ -165,6 +165,50 @@ class TestActiveLocales:
             client.active_locales()
         assert client.active_locales() == ["en", "de-DE"]
 
+    def test_refresh_picks_up_a_locale_switched_on_since(self):
+        """#61: the list is cached per process; a write must not be refused for a stale one."""
+        sites = iter(
+            [
+                httpx.Response(200, json={"site": {"id": SITE_ID, "locales": {"active": ["en"]}}}),
+                httpx.Response(200, json={"site": {"id": SITE_ID, "locales": {"active": ["en", "fr"]}}}),
+            ]
+        )
+        client, rec = make_client({"GET /_api/bootstrap": lambda _request: next(sites)})
+        assert client.active_locales() == ["en"]
+        assert client.active_locales() == ["en"]
+        client.refresh_locales()
+        assert client.active_locales() == ["en", "fr"]
+        assert len(rec.calls("GET /_api/bootstrap")) == 2
+
+    def test_refresh_keeps_the_resolved_site_id(self):
+        client, rec = make_client({"GET /_api/bootstrap": self.BOOTSTRAP})
+        assert client.site_id == SITE_ID
+        client.refresh_locales()
+        assert client.site_id == SITE_ID
+
+    def test_a_wiki_that_is_down_is_not_asked_again_for_a_while(self, monkeypatch):
+        """#61: a baseline run marking N pages must not wait for the timeout N times."""
+        now = [1000.0]
+        monkeypatch.setattr("tools.client.time.monotonic", lambda: now[0])
+        answers = iter([httpx.Response(401, json={"message": "no"}), httpx.Response(200, json=self.BOOTSTRAP)])
+        client, rec = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
+        with pytest.raises(WikiJsError):
+            client.active_locales()
+        with pytest.raises(WikiJsError):
+            client.active_locales()
+        assert len(rec.calls("GET /_api/bootstrap")) == 1
+        now[0] += 61
+        assert client.active_locales() == ["en", "de-DE"]
+        assert len(rec.calls("GET /_api/bootstrap")) == 2
+
+    def test_refresh_also_forgets_a_remembered_failure(self):
+        answers = iter([httpx.Response(401, json={"message": "no"}), httpx.Response(200, json=self.BOOTSTRAP)])
+        client, _ = make_client({"GET /_api/bootstrap": lambda _request: next(answers)})
+        with pytest.raises(WikiJsError):
+            client.active_locales()
+        client.refresh_locales()
+        assert client.active_locales() == ["en", "de-DE"]
+
     def test_bootstrap_without_a_site_is_not_cached(self):
         """A wiki that was not ready yet must be asked again, not stay unreadable."""
         answers = iter([{"site": {}}, self.BOOTSTRAP])

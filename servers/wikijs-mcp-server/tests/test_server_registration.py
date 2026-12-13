@@ -448,6 +448,10 @@ def test_mark_verified_still_works_without_credentials(monkeypatch):
     result = _mark_call(locale="de")
     assert not result.is_error
 
+    from tools import history
+
+    assert history.get_verified_refs(page_path="p", locale="de")[0]["source_ref"] == "abc"
+
 
 def test_mark_verified_refuses_a_locale_the_wiki_does_not_have_and_says_why():
     result = _mark_call(locale="de")

@@ -1325,10 +1325,60 @@ class TestWriteToolsRequireActiveLocale:
         client.move_page.assert_called_once()
 
     def test_move_page_keeps_the_source_locale_miss_message(self):
-        """Only the destination is a write target; the source goes through the #59 lookup hint."""
+        """Only the destination is a write target. A source under an inactive locale
+        goes through the #59 lookup hint, not through the refusal of a write."""
         client = make_client(get_page_by_path=MagicMock(return_value=None))
-        with pytest.raises(ValueError, match="Page not found"):
-            pages.move_page(client, path="test/page", locale="en", destination_path="x/y")
+        client.page_exists.side_effect = lambda path, code: code == "de-DE"
+        with pytest.raises(ValueError) as err:
+            pages.move_page(
+                client, path="test/page", locale="de", destination_path="x/y", destination_locale="de-DE"
+            )
+        text = str(err.value)
+        assert "Page not found" in text
+        assert 'The page exists in: "de-DE"' in text
+        assert "Nothing was written" not in text
+        client.move_page.assert_not_called()
+
+    # --- a locale switched on since the list was read ---
+
+    def test_a_locale_enabled_in_the_meantime_is_not_refused(self):
+        client = make_client()
+        lists = iter([["en", "de-DE"], ["en", "de-DE", "fr"]])
+        client.active_locales.side_effect = lambda: next(lists)
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        self._create(client, "fr")
+        client.refresh_locales.assert_called_once()
+        client.create_page.assert_called_once()
+
+    def test_the_list_is_only_refreshed_on_a_miss(self):
+        client = make_client()
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        self._create(client, "de-DE")
+        client.refresh_locales.assert_not_called()
+
+    # --- translation links ---
+
+    def test_create_page_refuses_a_translation_link_under_an_inactive_locale(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.create_page(
+                client, locale="de-DE", locale_relations=[{"locale": "de", "path": "x/y"}], **self.CREATE
+            )
+        client.create_page.assert_not_called()
+
+    def test_create_page_accepts_translation_links_under_active_locales(self):
+        client = make_client()
+        client.create_page.return_value = {"id": NEW_PID, "path": "new/page", "title": "New"}
+        pages.create_page(
+            client, locale="de-DE", locale_relations=[{"locale": "en", "path": "x/y"}], **self.CREATE
+        )
+        client.create_page.assert_called_once()
+
+    def test_update_page_refuses_a_translation_link_under_an_inactive_locale(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="not an active locale"):
+            pages.update_page(client, page_id=PID, locale_relations=[{"locale": "de", "path": "x/y"}])
+        client.update_page.assert_not_called()
 
     # --- mark_verified ---
 
@@ -1339,6 +1389,12 @@ class TestWriteToolsRequireActiveLocale:
         assert type(err.value) is ValueError
         assert '"de-DE"' in str(err.value)
         assert history.get_verified_refs(page_path="a/b") == []
+
+    def test_mark_verified_asks_nothing_when_a_required_value_is_missing(self):
+        client = make_client()
+        with pytest.raises(ValueError, match="source_ref is required"):
+            pages.mark_verified(client=client, locale="de-DE", **{**self.MARK, "source_ref": " "})
+        client.active_locales.assert_not_called()
 
     def test_mark_verified_under_an_active_locale_still_records(self):
         pages.mark_verified(client=make_client(), locale="de-DE", **self.MARK)
