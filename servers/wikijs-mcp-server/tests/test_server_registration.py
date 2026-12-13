@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import MagicMock
+
+import pytest
 
 EXPECTED_TOOLS = {
     "wikijs_create_page",
@@ -68,6 +71,22 @@ def test_all_tools_registered():
     assert not missing, f"Missing registered tools: {sorted(missing)}"
 
 
+@pytest.fixture(autouse=True)
+def wiki(monkeypatch):
+    """A fake wiki with the locales en and de-DE for every tool call in this module.
+
+    Tools build their client before they validate, so without it a test would
+    depend on the credentials of whoever runs it (the CI runner has none).
+    A test that needs a different client sets its own.
+    """
+    import server
+
+    fake = MagicMock()
+    fake.active_locales.return_value = ["en", "de-DE"]
+    monkeypatch.setattr(server, "_client", fake)
+    return fake
+
+
 def test_every_locale_parameter_names_the_german_locale():
     """#59: the German locale is "de-DE". Every tool that takes a locale says so,
     and none offers a bare "de", which no page in the wiki carries."""
@@ -86,6 +105,31 @@ def test_every_locale_parameter_names_the_german_locale():
         assert '"de-DE"' in description, f"{tool.name} does not name the German locale"
         assert '"de"' not in description, f'{tool.name} still offers a bare "de"'
     assert "wikijs_get_page" in checked
+
+
+def test_write_tool_descriptions_say_the_locale_must_be_active():
+    """#61: create_page, move_page and mark_verified refuse a locale the wiki does not
+    have, and their descriptions say so before a caller runs into it."""
+    import re
+
+    from server import mcp
+
+    async def _list():
+        return await mcp.list_tools()
+
+    wanted = [
+        ("wikijs_create_page", "locale"),
+        ("wikijs_create_page", "localeRelations"),
+        ("wikijs_update_page", "localeRelations"),
+        ("wikijs_move_page", "destinationLocale"),
+        ("wikijs_mark_verified", "locale"),
+    ]
+    descriptions = {t.name: t.description or "" for t in asyncio.run(_list())}
+    for name, param in wanted:
+        # The parameter's line plus the lines indented deeper than it (its continuation).
+        line = re.search(rf"^[ ]*{param}: .*(?:\n[ ]{{8,}}\S.*)*", descriptions[name], re.MULTILINE)
+        assert line, f"{name} has no {param} line"
+        assert "active" in line.group(0), f"{name}.{param} does not say the locale must be active"
 
 
 def test_validate_locale_docstring_names_the_german_locale():
@@ -347,23 +391,35 @@ def test_get_page_history_tool_requires_no_wikijs_client(monkeypatch):
     assert result.structured_content["entries"][0]["source_ref"] == "abc123"
 
 
-def test_verification_tools_are_local_db_only(monkeypatch):
-    """mark_verified and get_verified_refs only touch the local DB. The baseline
-    run must work for passing pages without rewriting them on Wiki.js."""
+def test_get_verified_refs_never_builds_a_client(monkeypatch):
+    """The read side is local only: no credentials, no wiki."""
     import server
     from mcp.client import Client
 
     def _fail(*a, **kw):
-        raise AssertionError("verification tools must not construct a WikiJsClient")
+        raise AssertionError("wikijs_get_verified_refs must not construct a WikiJsClient")
 
     monkeypatch.setattr(server, "_get_client", _fail)
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool("wikijs_get_verified_refs", {"path": "mcp/wikijs-plugin"})
+
+    assert not asyncio.run(_call()).is_error
+
+
+def test_mark_verified_only_asks_the_wiki_for_its_locales(wiki):
+    """mark_verified checks the locale and records locally. It never changes a page,
+    so the baseline run can mark passing pages without rewriting them on Wiki.js."""
+    import server
+    from mcp.client import Client
 
     async def _call():
         async with Client(server.mcp) as client:
             marked = await client.call_tool(
                 "wikijs_mark_verified",
                 {
-                    "path": "mcp/wikijs-plugin", "locale": "de", "sourceRepo": "wikijs-plugin",
+                    "path": "mcp/wikijs-plugin", "locale": "de-DE", "sourceRepo": "wikijs-plugin",
                     "sourceRef": "abc123", "pageUpdatedAt": "2026-10-01T10:00:00.000Z",
                 },
             )
@@ -376,6 +432,35 @@ def test_verification_tools_are_local_db_only(monkeypatch):
     entry = listed.structured_content["entries"][0]
     assert entry["source_ref"] == "abc123"
     assert entry["page_updated_at"] == "2026-10-01T10:00:00.000Z"
+    wiki.active_locales.assert_called_once()
+    for name in ("create_page", "update_page", "move_page", "delete_page", "get_page_by_path"):
+        getattr(wiki, name).assert_not_called()
+
+
+def test_mark_verified_still_works_without_credentials(monkeypatch):
+    """The baseline run must not need the wiki: with no credentials the locale is
+    not checked and the marker is written locally, as before #61."""
+    import server
+    from tools.config import MissingCredentialsError
+
+    def _no_credentials():
+        raise MissingCredentialsError("WIKIJS_API_URL is not set")
+
+    monkeypatch.setattr(server, "_get_client", _no_credentials)
+    result = _mark_call(locale="de")
+    assert not result.is_error
+
+    from tools import history
+
+    assert history.get_verified_refs(page_path="p", locale="de")[0]["source_ref"] == "abc"
+
+
+def test_mark_verified_refuses_a_locale_the_wiki_does_not_have_and_says_why():
+    result = _mark_call(locale="de")
+    assert result.is_error
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert "not an active locale" in text
+    assert '"de-DE"' in text
 
 
 def _mark_call(**overrides):
@@ -383,7 +468,7 @@ def _mark_call(**overrides):
     from mcp.client import Client
 
     args = {
-        "path": "p", "locale": "de", "sourceRepo": "r", "sourceRef": "abc",
+        "path": "p", "locale": "de-DE", "sourceRepo": "r", "sourceRef": "abc",
         "pageUpdatedAt": "2026-10-01T10:00:00.000Z",
     }
     args.update(overrides)
@@ -465,3 +550,47 @@ def test_the_chat_client_retries_once_so_a_tool_call_never_stalls_for_minutes(mo
 
     assert server._get_client()._max_retries == server.CHAT_MAX_RETRIES == 1
     assert server.CHAT_MAX_RETRIES < MAX_RETRIES
+
+
+def test_create_page_locale_hint_reaches_the_mcp_caller(wiki):
+    """#61: the refusal text survives the MCP error wrapping, and nothing was written."""
+    import server
+    from mcp.client import Client
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_create_page",
+                {
+                    "path": "a/b", "title": "T", "content": "c", "description": "d", "locale": "de",
+                },
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert "not an active locale" in text
+    assert '"de-DE"' in text
+    wiki.create_page.assert_not_called()
+
+
+def test_move_page_locale_hint_reaches_the_mcp_caller(wiki):
+    import server
+    from mcp.client import Client
+
+    async def _call():
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "wikijs_move_page",
+                {
+                    "id": "309a0d75-e06d-4ab3-a8cf-9dae8f27c85a", "destinationPath": "x/y",
+                    "destinationLocale": "de",
+                },
+            )
+
+    result = asyncio.run(_call())
+    assert result.is_error
+    text = " ".join(getattr(block, "text", "") for block in result.content)
+    assert "not an active locale" in text
+    assert '"de-DE"' in text
+    wiki.move_page.assert_not_called()

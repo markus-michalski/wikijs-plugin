@@ -35,6 +35,7 @@ _REPLAYABLE_WRITES = frozenset({"PUT", "DELETE"})
 # A rejected login fails every request, not just one page. A 403 is not listed: Wiki.js
 # grants read access per group and path, so one page can be forbidden while the rest is fine.
 _SYSTEMIC_STATUS = frozenset({401})
+_LOCALES_RETRY_AFTER = 60.0
 # A status that still comes back after every retry says the wiki is down or limiting us for
 # every page (a proxy in front of a stopped container, a rate limit), not that one page is
 # bad. 504 is left out: a single very large page can time out at the gateway on its own.
@@ -106,6 +107,7 @@ class WikiJsClient:
         self._site_info: dict[str, Any] | None = None
         # The site object read for the locales when the site ID was given explicitly.
         self._locales_source: dict[str, Any] | None = None
+        self._locales_failure: tuple[float, str, int | None, bool] | None = None
         self._max_retries = max_retries
         self._backoff_base = backoff_base
         # Injectable so tests neither sleep nor wait on the wall clock.
@@ -297,13 +299,41 @@ class WikiJsClient:
         self._locales_source = data if isinstance(data, dict) else {}
         return self._locales_source
 
-    def active_locales(self) -> list[str]:
+    def refresh_locales(self) -> None:
+        """Forget the cached locales, so the next `active_locales()` asks the wiki again.
+
+        A locale switched on while this process runs is unknown until then. The
+        site ID, once resolved, stays.
+        """
+        self._site_info = None
+        self._locales_source = None
+        self._locales_failure = None
+
+    def active_locales(self, *, remembered_failure_ok: bool = False) -> list[str]:
         """The locales the wiki has switched on (e.g. ["en", "de-DE"]).
 
         Empty when the wiki does not say. Read once per client, from the site with
         the explicit ID if one was given, otherwise from `/_api/bootstrap`.
+        A failed read is remembered for `_LOCALES_RETRY_AFTER` seconds. It is
+        only used when the caller passes `remembered_failure_ok=True`: a caller
+        that is local anyway (marking a page as verified) then does not wait for
+        a timeout once per page while the wiki is down. Every other caller asks
+        again, so a wiki that is back is not ignored.
         """
-        locales = self._locale_source().get("locales")
+        if self._locales_failure is not None:
+            failed_at, message, status_code, systemic = self._locales_failure
+            if time.monotonic() - failed_at >= _LOCALES_RETRY_AFTER:
+                self._locales_failure = None
+            elif remembered_failure_ok:
+                # A new error each time: re-raising one object chains tracebacks and contexts.
+                raise WikiJsError(message, status_code=status_code, systemic=systemic)
+        try:
+            source = self._locale_source()
+        except WikiJsError as exc:
+            self._locales_failure = (time.monotonic(), str(exc), exc.status_code, exc.systemic)
+            raise
+        self._locales_failure = None
+        locales = source.get("locales")
         active = locales.get("active") if isinstance(locales, dict) else None
         if not isinstance(active, list):
             return []
