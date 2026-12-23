@@ -9,7 +9,7 @@ description: |
   Catches technical terms translated that should stay as loanwords (e.g. "Cronjob"), English
   sentence structure calqued into German, stilted literal phrasing, DE/EN versions that drifted
   apart, and escaped-quote leftovers (backslash before a quote) in the published text.
-model: claude-sonnet-5
+model: sonnet
 user-invocable: true
 ---
 

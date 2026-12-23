@@ -11,7 +11,7 @@ description: |
   Treats the README as a claim and the code as the truth. Finds errors that read correctly and
   stand identically in DE and EN, which translation-check cannot see, and reports user-facing
   features that exist in the code but are mentioned nowhere on the pages.
-model: claude-sonnet-5
+model: sonnet
 user-invocable: true
 argument-hint: "[baseline] <projekt oder wiki-pfad>"
 ---

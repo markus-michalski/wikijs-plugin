@@ -9,13 +9,8 @@ ROOT = Path(__file__).parent.parent.parent
 SKILLS_DIR = ROOT / "skills"
 
 REQUIRED_FIELDS = {"name", "description", "model", "user-invocable"}
-VALID_MODELS = {
-    "claude-opus-4-7",
-    "claude-sonnet-4-6",
-    "claude-sonnet-5",
-    "claude-haiku-4-5",
-    "claude-haiku-4-5-20251001",
-}
+# Aliases only: a fixed ID such as claude-sonnet-4-6 keeps a skill on an old model.
+VALID_MODELS = {"inherit", "opus", "sonnet", "haiku", "fable"}
 
 
 def _load_frontmatter(skill_md: Path) -> dict:
