@@ -10,7 +10,7 @@ description: |
   inside the current session use source-check or its baseline run; doc-check runs unattended in
   separate claude calls.
 argument-hint: "[projekt]"
-model: claude-sonnet-5
+model: sonnet
 user-invocable: true
 ---
 

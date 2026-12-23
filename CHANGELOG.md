@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- Nothing yet
+- Skills name their model by alias (`opus`, `sonnet`, `haiku`) instead of a fixed version, so they follow the current Claude generation. A smoke test rejects fixed model IDs in skill frontmatter
 
 ### Deprecated
 - Nothing yet

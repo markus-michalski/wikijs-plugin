@@ -8,7 +8,7 @@ description: |
   Supports: osTicket, Shopware6, OXID, Sylius, MCP, Bash/Shell, Claude Agents.
   Integrates Wiki.js MCP for DE + EN pages. New docs are created as drafts with screenshot
   suggestions and published only after the user delivers screenshots or explicitly approves.
-model: claude-sonnet-5
+model: sonnet
 user-invocable: true
 ---
 
